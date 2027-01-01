@@ -1,0 +1,113 @@
+import { Download, FileSpreadsheet, LogOut, RefreshCw, Upload } from 'lucide-react'
+import { type ChangeEvent, useState } from 'react'
+import { bacaCadangan, buatCadangan } from '../data/gudang'
+import { hariIni } from '../data/hitung'
+import { gudang, useGudang } from '../data/pakai'
+import { sesiTersimpan, supabase } from '../data/supabase'
+import { kabari } from '../ui/Kabar'
+import { Lembar } from '../ui/Lembar'
+
+function unduh(isi: Blob, akhiran: string) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(isi)
+  a.download = `stockhome-${hariIni()}.${akhiran}`
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
+}
+
+const STATUS = {
+  lokal: 'Data hanya tersimpan di perangkat ini.',
+  tersimpan: 'Semua data sudah tersimpan di akun.',
+  mengirim: 'Sedang menyamakan data.',
+  tertunda: 'Ada perubahan yang belum terkirim. Data tetap aman di perangkat ini.',
+}
+
+const TABEL_BELUM_ADA = ['PGRST205', '42P01']
+
+export function Pengaturan({ email }: { email?: string }) {
+  const g = useGudang()
+  const [tanyaKeluar, setTanyaKeluar] = useState(false)
+
+  const excel = async () => {
+    try {
+      const { buatExcel } = await import('../data/excel')
+      unduh(await buatExcel(g.data), 'xlsx')
+    } catch (e) {
+      console.error(e)
+      kabari('Berkas Excel gagal dibuat. Coba lagi.')
+    }
+  }
+
+  const pulihkan = async (e: ChangeEvent<HTMLInputElement>) => {
+    const berkas = e.target.files?.[0]
+    e.target.value = ''
+    if (!berkas) return
+    try {
+      const aksi = bacaCadangan(await berkas.text())
+      kabari(`${aksi.length} data dipulihkan`, gudang.lakukan(aksi))
+    } catch {
+      kabari('Berkas ini bukan cadangan StockHome. Pilih berkas .json yang diunduh dari sini.')
+    }
+  }
+
+  const keluar = async () => {
+    // Hanya perangkat ini; perangkat lain tetap masuk.
+    const id = sesiTersimpan()?.user.id
+    const { error } = await supabase!.auth.signOut({ scope: 'local' })
+    if (error) kabari('Belum bisa keluar. Periksa internet, lalu coba lagi.')
+    else if (id) gudang.lupakan(id)
+  }
+
+  return (
+    <div className="sempit">
+      <h1>Pengaturan</h1>
+      <section>
+        <h2>{email ? 'Akun' : 'Penyimpanan'}</h2>
+        {email && <p><b>{email}</b></p>}
+        <p>{STATUS[g.status]}</p>
+        {TABEL_BELUM_ADA.includes(g.galat) && (
+          <p className="peringatan">Tabel database belum dibuat. Jalankan isi berkas supabase/skema.sql di SQL Editor Supabase, lalu samakan lagi.</p>
+        )}
+        {!supabase && <p className="redup">Data akan hilang bila riwayat browser dihapus, jadi unduh cadangan secara berkala.</p>}
+        {supabase && (
+          <div className="tombol-tombol">
+            <button className="tombol lembut" disabled={g.status === 'mengirim'} onClick={() => void gudang.sinkron()}>
+              <RefreshCw aria-hidden /> Samakan sekarang
+            </button>
+            <button className="tombol lembut" onClick={() => (g.belumTerkirim ? setTanyaKeluar(true) : void keluar())}>
+              <LogOut aria-hidden /> Keluar
+            </button>
+          </div>
+        )}
+      </section>
+      <section>
+        <h2>Salinan data</h2>
+        <p>Simpan berkasnya ke Google Drive. Excel untuk dibaca, cadangan untuk dipulihkan ke aplikasi ini.</p>
+        <div className="tombol-tombol">
+          <button className="tombol lembut" onClick={() => void excel()}><FileSpreadsheet aria-hidden /> Unduh Excel</button>
+          <button className="tombol lembut" onClick={() => unduh(new Blob([buatCadangan(g.data)], { type: 'application/json' }), 'json')}>
+            <Download aria-hidden /> Unduh cadangan
+          </button>
+          <label className="tombol lembut">
+            <Upload aria-hidden /> Pulihkan cadangan
+            <input type="file" accept=".json,application/json" className="tersembunyi" onChange={(e) => void pulihkan(e)} />
+          </label>
+        </div>
+      </section>
+      <section>
+        <h2>Pasang di HP</h2>
+        <p><b>Android:</b> buka menu Chrome, lalu pilih Tambahkan ke layar utama.</p>
+        <p><b>iPhone:</b> buka di Safari, ketuk Bagikan, lalu pilih Tambah ke Layar Utama.</p>
+      </section>
+      {tanyaKeluar && (
+        <Lembar judul="Keluar sekarang?" tutup={() => setTanyaKeluar(false)}>
+          <p>{g.belumTerkirim} perubahan belum terkirim ke akun dan akan hilang bila Anda keluar.</p>
+          <div className="aksi-form">
+            <button className="tombol bahaya" onClick={() => void keluar()}>Tetap keluar</button>
+            <button className="tombol utama" onClick={() => setTanyaKeluar(false)}>Jangan keluar</button>
+          </div>
+        </Lembar>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,288 @@
+import { Minus, PackagePlus, Plus } from 'lucide-react'
+import { type FormEvent, useState } from 'react'
+import type { Aksi } from '../data/gudang'
+import { angka, cocok, dibeliBulan, hariIni, menipis, perluDibeli, rupiah, tanggal, totalBelanja } from '../data/hitung'
+import { type Belanja, type Produk, baru } from '../data/model'
+import { gudang, useGudang } from '../data/pakai'
+import { Cari, GantiBulan, Kosong, Pilihan } from '../ui/bagian'
+import { Formulir, type Kolom, unik } from '../ui/Formulir'
+import { kabari } from '../ui/Kabar'
+import { Lembar } from '../ui/Lembar'
+
+const KATEGORI = ['Bahan pokok', 'Bumbu dapur', 'Sayur dan buah', 'Lauk', 'Minuman', 'Camilan', 'Kebersihan', 'Perawatan diri', 'Kebutuhan bayi', 'Obat']
+const SATUAN = ['kg', 'gram', 'liter', 'botol', 'bungkus', 'dus', 'butir', 'buah', 'sachet', 'tabung']
+
+export function HalamanBelanja({ awalStok }: { awalStok: boolean }) {
+  return (
+    <>
+      <h1>Belanja</h1>
+      <Pilihan
+        label="Tampilan belanja"
+        nilai={awalStok ? 'stok' : 'daftar'}
+        ubah={(n) => { location.hash = n === 'stok' ? '#/belanja/stok' : '#/belanja' }}
+        opsi={[{ nilai: 'daftar', teks: 'Daftar belanja' }, { nilai: 'stok', teks: 'Stok di rumah' }]}
+      />
+      {awalStok ? <Stok /> : <Daftar />}
+    </>
+  )
+}
+
+const dariProduk = (p: Produk, jumlah = 1) =>
+  baru('belanja', { produk_id: p.id, nama: p.nama, satuan: p.satuan, harga: p.harga_terakhir, jumlah })
+
+function Daftar() {
+  const { data } = useGudang()
+  const bulanIni = hariIni().slice(0, 7)
+  const [bulan, setBulan] = useState(bulanIni)
+  const [nama, setNama] = useState('')
+  const [edit, setEdit] = useState<Belanja | null>(null)
+  const [beli, setBeli] = useState<Belanja | null>(null)
+
+  const perlu = data.belanja.filter((b) => !b.dibeli_pada).sort((a, b) => b.dibuat.localeCompare(a.dibuat))
+  const sudah = dibeliBulan(data.belanja, bulan).sort(
+    (a, b) => b.dibeli_pada!.localeCompare(a.dibeli_pada!) || a.nama.localeCompare(b.nama, 'id'),
+  )
+  const tipis = perluDibeli(data.produk, data.belanja)
+  const perkiraan = totalBelanja(perlu)
+
+  const tambah = (e: FormEvent) => {
+    e.preventDefault()
+    const n = nama.trim()
+    if (!n) return
+    const p = data.produk.find((x) => x.nama.toLowerCase() === n.toLowerCase())
+    gudang.lakukan([{ tabel: 'belanja', simpan: p ? dariProduk(p) : baru('belanja', { nama: n, jumlah: 1 }) }])
+    setNama('')
+  }
+
+  const isiMenipis = () => {
+    // Dua kali batas minimal supaya stok tidak langsung menipis lagi.
+    const balik = gudang.lakukan(tipis.map((p) => ({ tabel: 'belanja', simpan: dariProduk(p, Math.max(1, p.stok_min * 2 - p.stok)) })))
+    kabari(`${tipis.length} barang masuk daftar`, balik)
+  }
+
+  const batalBeli = (b: Belanja) => {
+    const aksi: Aksi[] = [{ tabel: 'belanja', simpan: { ...b, dibeli_pada: null } }]
+    const p = data.produk.find((x) => x.id === b.produk_id)
+    if (p) aksi.push({ tabel: 'produk', simpan: { ...p, stok: Math.max(0, p.stok - b.jumlah) } })
+    kabari(`${b.nama} kembali ke daftar`, gudang.lakukan(aksi))
+  }
+
+  return (
+    <div className="dua-lajur">
+      <section>
+        <form className="tambah-cepat" onSubmit={tambah}>
+          <input
+            type="text" value={nama} onChange={(e) => setNama(e.target.value)} list="produk-ada" autoComplete="off"
+            aria-label="Tambah ke daftar belanja" placeholder="Tambah barang, misalnya beras" enterKeyHint="done"
+          />
+          <datalist id="produk-ada">{data.produk.map((p) => <option key={p.id} value={p.nama} />)}</datalist>
+          <button className="tombol utama" aria-label="Tambah"><Plus /></button>
+        </form>
+        {tipis.length > 0 && (
+          <button className="tombol lembut lebar" onClick={isiMenipis}>
+            <PackagePlus aria-hidden /> Masukkan {tipis.length} stok yang menipis
+          </button>
+        )}
+        {perlu.length ? (
+          <>
+            <ul className="daftar">
+              {perlu.map((b) => (
+                <li key={b.id} className="baris">
+                  <input type="checkbox" className="cek" checked={false} onChange={() => setBeli(b)} aria-label={`Tandai ${b.nama} sudah dibeli`} />
+                  <button className="isi" onClick={() => setEdit(b)}>
+                    <b>{b.nama}</b>
+                    <small>{angka(b.jumlah)} {b.satuan}</small>
+                  </button>
+                  {b.harga !== null && <span className="nilai">{rupiah(b.harga * b.jumlah)}</span>}
+                </li>
+              ))}
+            </ul>
+            {perkiraan > 0 && <p className="jumlah"><span>Perkiraan total</span><b>{rupiah(perkiraan)}</b></p>}
+          </>
+        ) : (
+          <Kosong judul="Belum ada yang perlu dibeli">Ketik nama barang di atas untuk memulai daftar.</Kosong>
+        )}
+      </section>
+
+      <section>
+        <GantiBulan bulan={bulan} ubah={setBulan} maks={bulanIni} />
+        <p className="jumlah besar"><span>Sudah dibelanjakan</span><b>{rupiah(totalBelanja(sudah))}</b></p>
+        {sudah.length ? (
+          <ul className="daftar">
+            {sudah.map((b) => (
+              <li key={b.id} className="baris">
+                <input type="checkbox" className="cek" checked onChange={() => batalBeli(b)} aria-label={`Batalkan pembelian ${b.nama}`} />
+                <button className="isi" onClick={() => setEdit(b)}>
+                  <b>{b.nama}</b>
+                  <small>{tanggal(b.dibeli_pada!)} · {angka(b.jumlah)} {b.satuan}</small>
+                </button>
+                <span className="nilai">{b.harga === null ? 'Tanpa harga' : rupiah(b.harga * b.jumlah)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Kosong judul="Belum ada belanja di bulan ini" />
+        )}
+      </section>
+
+      {beli && <FormBeli b={beli} tutup={() => setBeli(null)} />}
+      {edit && <FormBelanja b={edit} tutup={() => setEdit(null)} />}
+    </div>
+  )
+}
+
+const totalHarga = (v: { jumlah: number | null; harga: number | null }) =>
+  v.harga !== null && v.jumlah !== null && v.jumlah !== 1 ? (
+    <p className="jumlah"><span>Total</span><b>{rupiah(v.harga * v.jumlah)}</b></p>
+  ) : null
+
+function FormBeli({ b, tutup }: { b: Belanja; tutup: () => void }) {
+  const { data } = useGudang()
+  const produk = data.produk.find((p) => p.id === b.produk_id)
+    ?? data.produk.find((p) => p.nama.toLowerCase() === b.nama.toLowerCase())
+  type V = { jumlah: number | null; satuan: string; harga: number | null; tanggal: string; catat: boolean }
+  const kolom: Kolom<V>[] = [
+    { kunci: 'jumlah', label: 'Jumlah', tipe: 'angka', wajib: true, separuh: true },
+    { kunci: 'satuan', label: 'Satuan', saran: SATUAN, separuh: true },
+    { kunci: 'harga', label: (v) => `Harga per ${v.satuan || 'satuan'}`, tipe: 'rupiah' },
+    { kunci: 'tanggal', label: 'Tanggal beli', tipe: 'tanggal', wajib: true },
+    { kunci: 'catat', label: produk ? 'Tambahkan ke stok di rumah' : 'Catat juga sebagai stok di rumah', tipe: 'centang' },
+  ]
+  return (
+    <Lembar judul={`Beli ${b.nama}`} tutup={tutup}>
+      <Formulir
+        awal={{ jumlah: b.jumlah, satuan: b.satuan, harga: b.harga, tanggal: hariIni(), catat: true }}
+        kolom={kolom}
+        anak={totalHarga}
+        tombol="Sudah dibeli"
+        simpan={(v) => {
+          const jumlah = v.jumlah ?? 0
+          const aksi: Aksi[] = []
+          let produk_id: string | null = null
+          if (v.catat) {
+            const p = produk ?? baru('produk', { nama: b.nama, satuan: v.satuan })
+            produk_id = p.id
+            aksi.push({ tabel: 'produk', simpan: { ...p, stok: p.stok + jumlah, harga_terakhir: v.harga ?? p.harga_terakhir } })
+          }
+          aksi.push({ tabel: 'belanja', simpan: { ...b, produk_id, jumlah, satuan: v.satuan, harga: v.harga, dibeli_pada: v.tanggal } })
+          kabari(`${b.nama} sudah dibeli`, gudang.lakukan(aksi))
+          tutup()
+        }}
+      />
+    </Lembar>
+  )
+}
+
+function FormBelanja({ b, tutup }: { b: Belanja; tutup: () => void }) {
+  const { data } = useGudang()
+  const produk = data.produk.find((p) => p.id === b.produk_id)
+  type V = Omit<Belanja, 'jumlah'> & { jumlah: number | null }
+  const kolom: Kolom<V>[] = [
+    { kunci: 'nama', label: 'Nama barang', wajib: true },
+    { kunci: 'jumlah', label: 'Jumlah', tipe: 'angka', wajib: true, separuh: true },
+    { kunci: 'satuan', label: 'Satuan', saran: SATUAN, separuh: true },
+    { kunci: 'harga', label: (v) => `Harga per ${v.satuan || 'satuan'}`, tipe: 'rupiah' },
+    { kunci: 'dibeli_pada', label: 'Tanggal beli', tipe: 'tanggal', wajib: true, tampil: () => b.dibeli_pada !== null },
+  ]
+  return (
+    <Lembar judul="Ubah belanjaan" tutup={tutup}>
+      <Formulir<V>
+        awal={b}
+        kolom={kolom}
+        anak={totalHarga}
+        simpan={(v) => {
+          const isi: Belanja = { ...v, jumlah: v.jumlah ?? 0 }
+          const aksi: Aksi[] = [{ tabel: 'belanja', simpan: isi }]
+          // Jumlah yang dikoreksi setelah dibeli ikut mengoreksi stok.
+          if (b.dibeli_pada && produk && isi.jumlah !== b.jumlah)
+            aksi.push({ tabel: 'produk', simpan: { ...produk, stok: Math.max(0, produk.stok + isi.jumlah - b.jumlah) } })
+          gudang.lakukan(aksi)
+          tutup()
+        }}
+        hapus={() => {
+          kabari(`${b.nama} dihapus`, gudang.lakukan([{ tabel: 'belanja', hapus: b.id }]))
+          tutup()
+        }}
+      />
+    </Lembar>
+  )
+}
+
+function Stok() {
+  const { data } = useGudang()
+  const [cari, setCari] = useState('')
+  const [edit, setEdit] = useState<Produk | 'baru' | null>(null)
+  const tampil = data.produk.filter((p) => cocok(cari, p.nama, p.kategori)).sort((a, b) => a.nama.localeCompare(b.nama, 'id'))
+  const kelompok = unik(...tampil.map((p) => p.kategori || 'Lainnya'))
+  const ubahStok = (p: Produk, n: number) => gudang.lakukan([{ tabel: 'produk', simpan: { ...p, stok: Math.max(0, Math.round((p.stok + n) * 100) / 100) } }])
+
+  return (
+    <>
+      <div className="alat">
+        {data.produk.length > 5 && <Cari nilai={cari} ubah={setCari} label="Cari stok" />}
+        <button className="tombol utama" onClick={() => setEdit('baru')}><Plus aria-hidden /> Tambah stok</button>
+      </div>
+      {!data.produk.length && (
+        <Kosong judul="Stok rumah belum dicatat">
+          Isi batas minimal tiap barang supaya StockHome mengingatkan saat hampir habis.
+        </Kosong>
+      )}
+      {data.produk.length > 0 && !tampil.length && <Kosong judul={`Tidak ada stok bernama "${cari}"`} />}
+      <div className="lajur-kartu">
+        {kelompok.map((k) => (
+          <section key={k}>
+            <h2>{k}</h2>
+            <ul className="daftar">
+              {tampil.filter((p) => (p.kategori || 'Lainnya') === k).map((p) => (
+                <li key={p.id} className="baris">
+                  <button className="isi" onClick={() => setEdit(p)}>
+                    <b>{p.nama}</b>
+                    <small>
+                      {menipis(p) && <mark>{p.stok === 0 ? 'Habis' : 'Menipis'}</mark>}
+                      {p.harga_terakhir !== null ? `${rupiah(p.harga_terakhir)}${p.satuan && ` / ${p.satuan}`}` : !menipis(p) && 'Belum ada harga'}
+                    </small>
+                  </button>
+                  <div className="langkah">
+                    <button className="ikon" aria-label={`Kurangi ${p.nama}`} disabled={p.stok <= 0} onClick={() => ubahStok(p, -1)}><Minus /></button>
+                    <output>{angka(p.stok)}<small>{p.satuan}</small></output>
+                    <button className="ikon" aria-label={`Tambah ${p.nama}`} onClick={() => ubahStok(p, 1)}><Plus /></button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+      {edit && <FormStok p={edit === 'baru' ? null : edit} tutup={() => setEdit(null)} />}
+    </>
+  )
+}
+
+function FormStok({ p, tutup }: { p: Produk | null; tutup: () => void }) {
+  const { data } = useGudang()
+  type V = Omit<Produk, 'stok' | 'stok_min'> & { stok: number | null; stok_min: number | null }
+  const kolom: Kolom<V>[] = [
+    { kunci: 'nama', label: 'Nama barang', wajib: true },
+    { kunci: 'kategori', label: 'Kategori', saran: unik(...KATEGORI, ...data.produk.map((x) => x.kategori)), separuh: true },
+    { kunci: 'satuan', label: 'Satuan', saran: unik(...SATUAN, ...data.produk.map((x) => x.satuan)), separuh: true },
+    { kunci: 'stok', label: 'Stok sekarang', tipe: 'angka', wajib: true, separuh: true },
+    { kunci: 'stok_min', label: 'Batas minimal', tipe: 'angka', separuh: true },
+    { kunci: 'harga_terakhir', label: 'Harga terakhir per satuan', tipe: 'rupiah' },
+  ]
+  return (
+    <Lembar judul={p ? 'Ubah stok' : 'Tambah stok'} tutup={tutup}>
+      <Formulir<V>
+        awal={p ?? baru('produk', { stok: 1 })}
+        kolom={kolom}
+        simpan={(v) => {
+          gudang.lakukan([{ tabel: 'produk', simpan: { ...v, stok: v.stok ?? 0, stok_min: v.stok_min ?? 0 } }])
+          tutup()
+        }}
+        hapus={p ? () => {
+          kabari(`${p.nama} dihapus`, gudang.lakukan([{ tabel: 'produk', hapus: p.id }]))
+          tutup()
+        } : undefined}
+      />
+    </Lembar>
+  )
+}
