@@ -104,3 +104,76 @@ export function ringkasBarang(daftar: Barang[]) {
 
 export const cocok = (cari: string, ...teks: string[]) =>
   cari.trim().toLowerCase().split(/\s+/).every((kata) => teks.some((t) => t.toLowerCase().includes(kata)))
+
+export type Kebiasaan = {
+  nama: string
+  produk_id: string | null
+  satuan: string
+  harga: number | null
+  /** Rata-rata pembelian per bulan. */
+  perBulan: number
+  dibeliBulanIni: number
+  /** Jumlah yang masih perlu dibeli bulan ini; nol bila kebutuhan sudah terpenuhi. */
+  saran: number
+}
+
+const BULAN_RIWAYAT = 3
+const kunciNama = (nama: string) => nama.trim().toLowerCase()
+
+/**
+ * Kebutuhan bulanan tiap barang dari pembelian sampai tiga bulan sebelum `bulan`.
+ * Bulan tanpa pembelian setelah pembelian pertama ikut dihitung, supaya barang yang
+ * dibeli dua bulan sekali tidak disarankan penuh setiap bulan.
+ */
+export function kebiasaan(belanja: Belanja[], produk: Produk[], bulan: string): Kebiasaan[] {
+  const awal = geserBulan(bulan, -BULAN_RIWAYAT)
+  const perNama = new Map(produk.map((p) => [kunciNama(p.nama), p]))
+  const perId = new Map(produk.map((p) => [p.id, p]))
+  const kelompok = new Map<string, { produk?: Produk; isi: Belanja[] }>()
+  for (const b of belanja) {
+    if (!b.dibeli_pada || b.dibeli_pada.slice(0, 7) > bulan) continue
+    const p = perId.get(b.produk_id ?? '') ?? perNama.get(kunciNama(b.nama))
+    const kunci = p?.id ?? kunciNama(b.nama)
+    const k = kelompok.get(kunci) ?? { produk: p, isi: [] }
+    k.isi.push(b)
+    kelompok.set(kunci, k)
+  }
+
+  const hasil: Kebiasaan[] = []
+  for (const { produk: p, isi } of kelompok.values()) {
+    const terbaru = isi.reduce((a, b) => (b.dibeli_pada! > a.dibeli_pada! ? b : a))
+    // Jumlah dengan satuan berbeda tidak bisa dijumlahkan, jadi hanya satuan terakhir yang dipakai.
+    const sejenis = isi.filter((b) => kunciNama(b.satuan) === kunciNama(terbaru.satuan))
+    const lampau = sejenis.filter((b) => b.dibeli_pada!.slice(0, 7) < bulan)
+    const riwayat = lampau.filter((b) => b.dibeli_pada!.slice(0, 7) >= awal)
+    if (!riwayat.length) continue
+    const pertama = lampau.reduce((a, b) => (b.dibeli_pada! < a ? b.dibeli_pada! : a), bulan).slice(0, 7)
+    let banyakBulan = 1
+    while (banyakBulan < BULAN_RIWAYAT && geserBulan(bulan, -banyakBulan) > pertama) banyakBulan++
+
+    // Barang yang selalu dibeli utuh tidak disarankan pecahan.
+    const utuh = sejenis.every((b) => Number.isInteger(b.jumlah))
+    const bulatkan = (n: number) => (utuh ? Math.ceil(n - 1e-9) : Math.round(n * 10) / 10)
+    const perBulan = bulatkan(jumlahkan(riwayat, (b) => b.jumlah) / banyakBulan)
+    const dibeliBulanIni = jumlahkan(dibeliBulan(sejenis, bulan), (b) => b.jumlah)
+    hasil.push({
+      nama: p?.nama ?? terbaru.nama,
+      produk_id: p?.id ?? null,
+      satuan: terbaru.satuan,
+      harga: terbaru.harga ?? p?.harga_terakhir ?? null,
+      perBulan,
+      dibeliBulanIni,
+      saran: Math.max(0, bulatkan(perBulan - dibeliBulanIni)),
+    })
+  }
+  return hasil.sort((a, b) => a.nama.localeCompare(b.nama, 'id'))
+}
+
+export const kebiasaanUntuk = (daftar: Kebiasaan[], b: { produk_id: string | null; nama: string }) =>
+  daftar.find((k) => (b.produk_id !== null && k.produk_id === b.produk_id) || kunciNama(k.nama) === kunciNama(b.nama))
+
+/** Saran yang belum ada di daftar belanja. */
+export function saranBelanja(daftar: Kebiasaan[], belanja: Belanja[]): Kebiasaan[] {
+  const perlu = belanja.filter((b) => !b.dibeli_pada)
+  return daftar.filter((k) => k.saran > 0 && !perlu.some((b) => kebiasaanUntuk([k], b)))
+}

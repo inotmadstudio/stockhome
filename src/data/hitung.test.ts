@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { angka, cocok, geserBulan, keIso, pengingat, perluDibeli, ringkasBarang, rupiah, tambahTahun, totalBelanja } from './hitung'
+import { angka, cocok, geserBulan, keIso, kebiasaan, saranBelanja, pengingat, perluDibeli, ringkasBarang, rupiah, tambahTahun, totalBelanja } from './hitung'
 import { baru } from './model'
 
 describe('tanggal dan angka', () => {
@@ -31,6 +31,40 @@ describe('belanja', () => {
   })
   it('menjumlah harga kali banyaknya', () => {
     expect(totalBelanja([baru('belanja', { jumlah: 2.5, harga: 10000 }), baru('belanja', { jumlah: 3 })])).toBe(25000)
+  })
+})
+
+describe('saran jumlah beli', () => {
+  const beli = (nama: string, dibeli_pada: string, jumlah: number, lain = {}) =>
+    baru('belanja', { nama, dibeli_pada, jumlah, satuan: 'kg', ...lain })
+  const hitung = (...isi: ReturnType<typeof beli>[]) => kebiasaan(isi, [], '2027-04')
+
+  it('merata-ratakan tiga bulan terakhir dan mengurangi yang sudah dibeli bulan ini', () => {
+    const [k] = hitung(
+      beli('Beras', '2026-12-30', 99), beli('Beras', '2027-01-05', 10), beli('beras ', '2027-02-05', 5),
+      beli('Beras', '2027-02-20', 5), beli('Beras', '2027-03-05', 10), beli('Beras', '2027-04-02', 4),
+    )
+    expect(k).toMatchObject({ perBulan: 10, dibeliBulanIni: 4, saran: 6 })
+  })
+  it('memakai bulan yang ada saja bila riwayat masih pendek', () => {
+    expect(hitung(beli('Gula', '2027-03-10', 2))[0].perBulan).toBe(2)
+    expect(hitung(beli('Gula', '2027-04-10', 2))).toEqual([])
+  })
+  it('menghitung bulan kosong dan membulatkan ke atas untuk barang utuh', () => {
+    expect(hitung(beli('Sabun', '2027-01-10', 4))[0].perBulan).toBe(2)
+    expect(hitung(beli('Sabun', '2027-02-10', 3))[0].perBulan).toBe(2)
+    expect(hitung(beli('Daging', '2027-02-10', 1.5), beli('Daging', '2027-03-10', 1))[0].perBulan).toBe(1.3)
+  })
+  it('melupakan barang yang sudah lama tidak dibeli dan tidak mencampur satuan', () => {
+    expect(hitung(beli('Popok', '2026-10-10', 4))).toEqual([])
+    expect(hitung(beli('Gula', '2027-02-10', 500, { satuan: 'gram' }), beli('Gula', '2027-03-10', 1))[0].perBulan).toBe(1)
+  })
+  it('mengikuti nama baru barang dan melewatkan yang sudah ada di daftar atau terpenuhi', () => {
+    const p = baru('produk', { nama: 'Beras Pandan', satuan: 'kg' })
+    const lama = [beli('Beras', '2027-03-05', 10, { produk_id: p.id }), beli('Gula', '2027-03-05', 1), beli('Gula', '2027-04-05', 1)]
+    const k = kebiasaan(lama, [p], '2027-04')
+    expect(saranBelanja(k, lama).map((x) => x.nama)).toEqual(['Beras Pandan'])
+    expect(saranBelanja(k, [...lama, baru('belanja', { nama: 'x', produk_id: p.id })])).toEqual([])
   })
 })
 

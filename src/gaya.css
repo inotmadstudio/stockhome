@@ -129,6 +129,9 @@ mark.merah { background: var(--merah-latar); color: var(--merah); }
 .langkah { display: flex; align-items: center; margin-right: -.6rem; }
 .langkah output { min-width: 3rem; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.15; }
 .langkah output small { display: block; font-weight: 400; font-size: .8rem; }
+.saran label { display: flex; align-items: center; gap: .4rem; }
+.saran label input { width: 4.25rem; text-align: right; }
+.saran label small { min-width: 2.2rem; }
 .kosong { display: grid; justify-items: center; gap: .35rem; text-align: center; padding: 1.75rem 1.25rem 2rem; background: var(--lembut); border-radius: 1.1rem; }
 .kosong .pegangan { margin-bottom: .6rem; }
 .kosong p { color: var(--redup); max-width: 34ch; }

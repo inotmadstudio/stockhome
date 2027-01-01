@@ -1,9 +1,11 @@
-import { Download, FileSpreadsheet, LogOut, RefreshCw, Upload } from 'lucide-react'
+import { Download, FileSpreadsheet, LogOut, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { type ChangeEvent, useState } from 'react'
+import { dataLama } from '../data/bersih'
 import { bacaCadangan, buatCadangan } from '../data/gudang'
 import { hariIni } from '../data/hitung'
 import { gudang, useGudang } from '../data/pakai'
 import { sesiTersimpan, supabase } from '../data/supabase'
+import { Kosong } from '../ui/bagian'
 import { kabari } from '../ui/Kabar'
 import { Lembar } from '../ui/Lembar'
 
@@ -26,6 +28,7 @@ const TABEL_BELUM_ADA = ['PGRST205', '42P01']
 
 export function Pengaturan({ email }: { email?: string }) {
   const g = useGudang()
+  const [bersih, setBersih] = useState(false)
   const [tanyaKeluar, setTanyaKeluar] = useState(false)
 
   const excel = async () => {
@@ -95,10 +98,18 @@ export function Pengaturan({ email }: { email?: string }) {
         </div>
       </section>
       <section>
+        <h2>Data yang tidak dipakai</h2>
+        <p>Satu data bisa dihapus dengan mengetuknya, lalu pilih Hapus. Untuk menghapus banyak data lama sekaligus, pakai tombol ini.</p>
+        <div className="tombol-tombol">
+          <button className="tombol lembut" onClick={() => setBersih(true)}><Trash2 aria-hidden /> Pilih data lama</button>
+        </div>
+      </section>
+      <section>
         <h2>Pasang di HP</h2>
         <p><b>Android:</b> buka menu Chrome, lalu pilih Tambahkan ke layar utama.</p>
         <p><b>iPhone:</b> buka di Safari, ketuk Bagikan, lalu pilih Tambah ke Layar Utama.</p>
       </section>
+      {bersih && <Bersihkan tutup={() => setBersih(false)} />}
       {tanyaKeluar && (
         <Lembar judul="Keluar sekarang?" tutup={() => setTanyaKeluar(false)}>
           <p>{g.belumTerkirim} perubahan belum terkirim ke akun dan akan hilang bila Anda keluar.</p>
@@ -109,5 +120,48 @@ export function Pengaturan({ email }: { email?: string }) {
         </Lembar>
       )}
     </div>
+  )
+}
+
+function Bersihkan({ tutup }: { tutup: () => void }) {
+  const { data } = useGudang()
+  const [pilih, setPilih] = useState<string[]>([])
+  const kelompok = dataLama(data, hariIni())
+  const aksi = kelompok.filter((k) => pilih.includes(k.kunci)).flatMap((k) => k.aksi)
+  return (
+    <Lembar judul="Hapus data lama" tutup={tutup}>
+      {kelompok.length ? (
+        <div className="formulir">
+          <p className="redup">Data terhapus dari semua perangkat. Unduh cadangan dulu bila masih ragu.</p>
+          <ul className="daftar">
+            {kelompok.map((k) => (
+              <li key={k.kunci}>
+                <label className="baris">
+                  <input
+                    type="checkbox" className="cek" checked={pilih.includes(k.kunci)}
+                    onChange={(e) => setPilih(e.target.checked ? [...pilih, k.kunci] : pilih.filter((x) => x !== k.kunci))}
+                  />
+                  <span className="isi"><b>{k.judul}</b><small>{k.ket}</small></span>
+                  <span className="nilai">{k.aksi.length} data</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          <div className="aksi-form">
+            <button
+              className="tombol bahaya lebar" disabled={!aksi.length}
+              onClick={() => {
+                kabari(`${aksi.length} data dihapus`, gudang.lakukan(aksi))
+                tutup()
+              }}
+            >
+              Hapus {aksi.length} data
+            </button>
+          </div>
+        </div>
+      ) : (
+        <Kosong judul="Tidak ada data lama">Semua data masih baru atau masih dipakai.</Kosong>
+      )}
+    </Lembar>
   )
 }

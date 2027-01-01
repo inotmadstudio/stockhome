@@ -4,10 +4,10 @@ Aplikasi web untuk mencatat belanja bulanan, stok di rumah, kendaraan, dan baran
 
 ## Isi aplikasi
 
-- **Belanja:** daftar belanja, harga, total per bulan, dan stok dengan batas minimal. Barang yang ditandai sudah dibeli menambah stok.
+- **Belanja:** daftar belanja, harga, total per bulan, dan stok dengan batas minimal. Barang yang ditandai sudah dibeli menambah stok. Jumlah beli disarankan dari rata-rata pembelian sampai tiga bulan terakhir.
 - **Kendaraan:** catatan servis, BBM, dan pajak, dengan pengingat 30 hari atau 500 km sebelum jatuh tempo.
 - **Barang rumah:** lokasi, harga beli, perkiraan harga jual, dan selisihnya setelah terjual.
-- **Pengaturan:** unduh Excel, serta unduh dan pulihkan cadangan.
+- **Pengaturan:** unduh Excel, unduh dan pulihkan cadangan, serta hapus data lama sekaligus.
 
 Rencana dan pekerjaan dicatat di [Issues](../../issues).
 

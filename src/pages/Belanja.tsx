@@ -1,11 +1,13 @@
-import { Minus, PackagePlus, Plus } from 'lucide-react'
-import { type FormEvent, useState } from 'react'
+import { Lightbulb, Minus, PackagePlus, Plus } from 'lucide-react'
+import { type FormEvent, useMemo, useState } from 'react'
 import type { Aksi } from '../data/gudang'
-import { angka, cocok, dibeliBulan, hariIni, menipis, perluDibeli, rupiah, tanggal, totalBelanja } from '../data/hitung'
+import {
+  type Kebiasaan, angka, cocok, dibeliBulan, hariIni, kebiasaan, kebiasaanUntuk, menipis, namaBulan, perluDibeli, rupiah, saranBelanja, tanggal, totalBelanja,
+} from '../data/hitung'
 import { type Belanja, type Produk, baru } from '../data/model'
 import { gudang, useGudang } from '../data/pakai'
 import { Cari, GantiBulan, Kosong, Pilihan } from '../ui/bagian'
-import { Formulir, type Kolom, unik } from '../ui/Formulir'
+import { Formulir, InputAngka, type Kolom, unik } from '../ui/Formulir'
 import { kabari } from '../ui/Kabar'
 import { Lembar } from '../ui/Lembar'
 
@@ -30,6 +32,16 @@ export function HalamanBelanja({ awalStok }: { awalStok: boolean }) {
 const dariProduk = (p: Produk, jumlah = 1) =>
   baru('belanja', { produk_id: p.id, nama: p.nama, satuan: p.satuan, harga: p.harga_terakhir, jumlah })
 
+const useKebiasaan = () => {
+  const { data } = useGudang()
+  return useMemo(() => kebiasaan(data.belanja, data.produk, hariIni().slice(0, 7)), [data.belanja, data.produk])
+}
+const ketBiasa = (k: Kebiasaan) =>
+  `Biasanya ${angka(k.perBulan)} ${k.satuan}`.trim() + ' per bulan' +
+  (k.dibeliBulanIni ? `, bulan ini sudah beli ${angka(k.dibeliBulanIni)}` : '')
+const dariSaran = (k: Kebiasaan, jumlah = k.saran) =>
+  baru('belanja', { produk_id: k.produk_id, nama: k.nama, satuan: k.satuan, harga: k.harga, jumlah })
+
 function Daftar() {
   const { data } = useGudang()
   const bulanIni = hariIni().slice(0, 7)
@@ -37,6 +49,9 @@ function Daftar() {
   const [nama, setNama] = useState('')
   const [edit, setEdit] = useState<Belanja | null>(null)
   const [beli, setBeli] = useState<Belanja | null>(null)
+  const [bukaSaran, setBukaSaran] = useState(false)
+  const biasa = useKebiasaan()
+  const saran = saranBelanja(biasa, data.belanja)
 
   const perlu = data.belanja.filter((b) => !b.dibeli_pada).sort((a, b) => b.dibuat.localeCompare(a.dibuat))
   const sudah = dibeliBulan(data.belanja, bulan).sort(
@@ -50,13 +65,21 @@ function Daftar() {
     const n = nama.trim()
     if (!n) return
     const p = data.produk.find((x) => x.nama.toLowerCase() === n.toLowerCase())
-    gudang.lakukan([{ tabel: 'belanja', simpan: p ? dariProduk(p) : baru('belanja', { nama: n, jumlah: 1 }) }])
+    const k = kebiasaanUntuk(biasa, { produk_id: p?.id ?? null, nama: n })
+    gudang.lakukan([{
+      tabel: 'belanja',
+      simpan: k && k.saran > 0 ? dariSaran(k) : p ? dariProduk(p) : baru('belanja', { nama: n, jumlah: 1 }),
+    }])
     setNama('')
   }
 
   const isiMenipis = () => {
-    // Dua kali batas minimal supaya stok tidak langsung menipis lagi.
-    const balik = gudang.lakukan(tipis.map((p) => ({ tabel: 'belanja', simpan: dariProduk(p, Math.max(1, p.stok_min * 2 - p.stok)) })))
+    const balik = gudang.lakukan(tipis.map((p) => {
+      const k = kebiasaanUntuk(biasa, { produk_id: p.id, nama: p.nama })
+      // Tanpa riwayat, isi sampai dua kali batas minimal supaya stok tidak langsung menipis lagi.
+      const simpan = k && k.saran > 0 ? dariSaran(k) : dariProduk(p, Math.max(1, p.stok_min * 2 - p.stok))
+      return { tabel: 'belanja', simpan }
+    }))
     kabari(`${tipis.length} barang masuk daftar`, balik)
   }
 
@@ -81,6 +104,11 @@ function Daftar() {
         {tipis.length > 0 && (
           <button className="tombol lembut lebar" onClick={isiMenipis}>
             <PackagePlus aria-hidden /> Masukkan {tipis.length} stok yang menipis
+          </button>
+        )}
+        {saran.length > 0 && (
+          <button className="tombol lembut lebar" onClick={() => setBukaSaran(true)}>
+            <Lightbulb aria-hidden /> Lihat saran belanja ({saran.length})
           </button>
         )}
         {perlu.length ? (
@@ -125,9 +153,51 @@ function Daftar() {
         )}
       </section>
 
+      {bukaSaran && <FormSaran awal={saran} tutup={() => setBukaSaran(false)} />}
       {beli && <FormBeli b={beli} tutup={() => setBeli(null)} />}
       {edit && <FormBelanja b={edit} tutup={() => setEdit(null)} />}
     </div>
+  )
+}
+
+function FormSaran({ awal, tutup }: { awal: Kebiasaan[]; tutup: () => void }) {
+  // Dibekukan saat dibuka, supaya isian tidak berubah ketika data dari perangkat lain masuk.
+  const [isi, setIsi] = useState(() => awal.map((k) => ({ k, pilih: true, jumlah: k.saran as number | null })))
+  const ubah = (i: number, baru: { pilih?: boolean; jumlah?: number | null }) =>
+    setIsi((lama) => lama.map((x, n) => (n === i ? { ...x, ...baru } : x)))
+  const dipilih = isi.filter((x) => x.pilih && x.jumlah)
+  const total = dipilih.reduce((a, x) => a + (x.k.harga ?? 0) * x.jumlah!, 0)
+
+  const kirim = (e: FormEvent) => {
+    e.preventDefault()
+    const balik = gudang.lakukan(dipilih.map((x) => ({ tabel: 'belanja', simpan: dariSaran(x.k, x.jumlah!) })))
+    kabari(`${dipilih.length} barang masuk daftar`, balik)
+    tutup()
+  }
+
+  return (
+    <Lembar judul={`Saran ${namaBulan(hariIni().slice(0, 7))}`} tutup={tutup}>
+      <form className="formulir" onSubmit={kirim}>
+        <p className="redup">Dihitung dari rata-rata pembelian sampai tiga bulan terakhir.</p>
+        <ul className="daftar">
+          {isi.map(({ k, pilih, jumlah }, i) => (
+            <li key={k.produk_id ?? k.nama} className="baris saran">
+              <input type="checkbox" className="cek" checked={pilih} onChange={(e) => ubah(i, { pilih: e.target.checked })} aria-label={`Pilih ${k.nama}`} />
+              <span className="isi"><b>{k.nama}</b><small>{ketBiasa(k)}</small></span>
+              <label>
+                <span className="tersembunyi">Jumlah {k.nama}</span>
+                <InputAngka tipe="angka" nilai={jumlah} ubah={(n) => ubah(i, { jumlah: n })} />
+                <small>{k.satuan}</small>
+              </label>
+            </li>
+          ))}
+        </ul>
+        {total > 0 && <p className="jumlah"><span>Perkiraan total</span><b>{rupiah(total)}</b></p>}
+        <div className="aksi-form">
+          <button className="tombol utama" disabled={!dipilih.length}>Masukkan {dipilih.length} barang</button>
+        </div>
+      </form>
+    </Lembar>
   )
 }
 
@@ -140,6 +210,7 @@ function FormBeli({ b, tutup }: { b: Belanja; tutup: () => void }) {
   const { data } = useGudang()
   const produk = data.produk.find((p) => p.id === b.produk_id)
     ?? data.produk.find((p) => p.nama.toLowerCase() === b.nama.toLowerCase())
+  const biasa = kebiasaanUntuk(useKebiasaan(), b)
   type V = { jumlah: number | null; satuan: string; harga: number | null; tanggal: string; catat: boolean }
   const kolom: Kolom<V>[] = [
     { kunci: 'jumlah', label: 'Jumlah', tipe: 'angka', wajib: true, separuh: true },
@@ -153,7 +224,7 @@ function FormBeli({ b, tutup }: { b: Belanja; tutup: () => void }) {
       <Formulir
         awal={{ jumlah: b.jumlah, satuan: b.satuan, harga: b.harga, tanggal: hariIni(), catat: true }}
         kolom={kolom}
-        anak={totalHarga}
+        anak={(v) => <>{biasa && <p className="redup">{ketBiasa(biasa)}.</p>}{totalHarga(v)}</>}
         tombol="Sudah dibeli"
         simpan={(v) => {
           const jumlah = v.jumlah ?? 0
@@ -176,6 +247,7 @@ function FormBeli({ b, tutup }: { b: Belanja; tutup: () => void }) {
 function FormBelanja({ b, tutup }: { b: Belanja; tutup: () => void }) {
   const { data } = useGudang()
   const produk = data.produk.find((p) => p.id === b.produk_id)
+  const biasa = kebiasaanUntuk(useKebiasaan(), b)
   type V = Omit<Belanja, 'jumlah'> & { jumlah: number | null }
   const kolom: Kolom<V>[] = [
     { kunci: 'nama', label: 'Nama barang', wajib: true },
@@ -189,7 +261,7 @@ function FormBelanja({ b, tutup }: { b: Belanja; tutup: () => void }) {
       <Formulir<V>
         awal={b}
         kolom={kolom}
-        anak={totalHarga}
+        anak={(v) => <>{biasa && !b.dibeli_pada && <p className="redup">{ketBiasa(biasa)}.</p>}{totalHarga(v)}</>}
         simpan={(v) => {
           const isi: Belanja = { ...v, jumlah: v.jumlah ?? 0 }
           const aksi: Aksi[] = [{ tabel: 'belanja', simpan: isi }]
