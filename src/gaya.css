@@ -199,6 +199,12 @@ textarea { resize: vertical; display: block; }
 .aksi-form { display: flex; gap: .5rem; margin-top: .25rem; }
 .aksi-form .utama { flex: 1; }
 
+.pilihan-baru { display: flex; gap: .4rem; }
+.pilihan-baru input { min-width: 0; }
+.pilihan-baru .tombol { padding-inline: .7rem; }
+
+.undangan { margin-bottom: 1rem; overflow-wrap: anywhere; }
+
 /* Foto */
 .foto { flex: none; display: grid; place-items: center; width: 2.9rem; height: 2.9rem; border-radius: .75rem; overflow: hidden; background: var(--lembut); color: var(--redup); }
 .foto img { width: 100%; height: 100%; object-fit: cover; }
@@ -226,6 +232,9 @@ textarea { resize: vertical; display: block; }
 .catatan-kecil { padding: 0 1rem; margin-top: -.5rem; }
 
 /* Opname */
+.bentrok { display: grid; gap: .5rem; }
+.bentrok .tombol { background: var(--kertas); color: var(--tinta); }
+.bentrok .tombol small { display: block; font-weight: 400; }
 .opname .baris { flex-wrap: wrap; }
 .hitung { display: flex; align-items: center; gap: .4rem; }
 .hitung input { width: 5rem; text-align: right; }

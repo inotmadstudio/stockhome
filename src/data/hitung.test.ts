@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { angka, cocok, geserBulan, keIso, kebiasaan, saranBelanja, pengingat, perluDibeli, ringkasBarang, rupiah, tambahTahun, totalBelanja } from './hitung'
-import { baru } from './model'
+import { angka, cocok, geserBulan, keIso, kebiasaan, saranBelanja, pengingat, ringkasBarang, rupiah, tambahTahun, totalBelanja } from './hitung'
+import { type Belanja, type Produk, baru } from './model'
 
 describe('tanggal dan angka', () => {
   it('memakai tanggal lokal dan menggeser bulan lewat tahun', () => {
@@ -20,15 +20,6 @@ describe('tanggal dan angka', () => {
 })
 
 describe('belanja', () => {
-  const beras = baru('produk', { nama: 'Beras', stok: 1, stok_min: 2 })
-  const gula = baru('produk', { nama: 'Gula', stok: 5, stok_min: 1 })
-  const garam = baru('produk', { nama: 'Garam', stok: 0, stok_min: 0 })
-  it('hanya mengusulkan barang menipis yang belum ada di daftar', () => {
-    expect(perluDibeli([beras, gula, garam], [])).toEqual([beras])
-    const ada = baru('belanja', { nama: 'Beras', produk_id: beras.id })
-    expect(perluDibeli([beras], [ada])).toEqual([])
-    expect(perluDibeli([beras], [{ ...ada, dibeli_pada: '2027-01-01' }])).toEqual([beras])
-  })
   it('menjumlah harga kali banyaknya', () => {
     expect(totalBelanja([baru('belanja', { jumlah: 2.5, harga: 10000 }), baru('belanja', { jumlah: 3 })])).toBe(25000)
   })
@@ -71,14 +62,14 @@ describe('saran jumlah beli', () => {
 describe('kebutuhan dari stock opname', () => {
   const p = baru('produk', { nama: 'Beras', satuan: 'kg', stok: 3 })
   const hitung = (tanggal: string, fisik: number, beli_hari_itu = 0) =>
-    baru('opname', { tanggal, hasil: [{ produk_id: p.id, nama: 'Beras', satuan: 'kg', tercatat: 0, fisik, beli_hari_itu }] })
+    baru('opname', { tanggal, hasil: [{ produk_id: p.id, nama: 'Beras', satuan: 'kg', tercatat: 0, fisik, beli_hari_itu, koreksi: 0, dasar: null }] })
   const beli = (dibeli_pada: string, jumlah: number) => baru('belanja', { nama: 'Beras', produk_id: p.id, satuan: 'kg', dibeli_pada, jumlah })
   const jalan = (opname: ReturnType<typeof hitung>[], belanja: ReturnType<typeof beli>[], produk = [p]) =>
     kebiasaan({ produk, opname, belanja }, '2027-04')[0]
 
-  it('sisa 2, beli 10, tinggal 3: butuh 9 per bulan dan disarankan 6', () => {
+  it('sisa 2, beli 10, tinggal 3: butuh 9 per bulan, ditambah stok aman 3', () => {
     expect(jalan([hitung('2027-04-02', 3), hitung('2027-03-03', 2)], [beli('2027-03-05', 10)]))
-      .toMatchObject({ sumber: 'opname', perBulan: 9, sudahAda: 3, saran: 6 })
+      .toMatchObject({ sumber: 'opname', perBulan: 9, sudahAda: 3, aman: 3, menipis: true, saran: 9 })
   })
   it('menyesuaikan jarak hari', () => {
     expect(jalan([hitung('2027-02-01', 2), hitung('2027-04-02', 2)], [beli('2027-03-05', 10)]).perBulan).toBe(5)
@@ -98,7 +89,32 @@ describe('kebutuhan dari stock opname', () => {
     ]) expect(jalan(o, belanja)).toMatchObject({ sumber: 'belanja', perBulan: 10 })
   })
   it('tidak menyarankan bila stok masih cukup', () => {
-    expect(jalan([hitung('2027-03-03', 20), hitung('2027-04-02', 15)], [], [{ ...p, stok: 15 }])).toMatchObject({ perBulan: 5, saran: 0 })
+    expect(jalan([hitung('2027-03-03', 20), hitung('2027-04-02', 15)], [], [{ ...p, stok: 15 }])).toMatchObject({ perBulan: 5, menipis: false, saran: 0 })
+  })
+})
+
+describe('stok aman', () => {
+  const jalan = (isi: Partial<Produk>, belanja: Belanja[] = []) =>
+    kebiasaan({ produk: [{ ...baru('produk', { nama: 'Gula', satuan: 'kg' }), ...isi }], belanja, opname: [] }, '2027-04')[0]
+  const lalu = baru('belanja', { nama: 'Gula', satuan: 'kg', jumlah: 8, dibeli_pada: '2027-03-05' })
+
+  it('memakai angka yang diisi, atau seperempat kebutuhan bulanan', () => {
+    expect(jalan({ stok: 5, stok_min: 5 }, [lalu])).toMatchObject({ aman: 5, menipis: true, saran: 8 })
+    expect(jalan({ stok: 2, stok_min: null }, [lalu])).toMatchObject({ aman: 2, menipis: true, saran: 8 })
+    expect(jalan({ stok: 3, stok_min: null }, [lalu])).toMatchObject({ aman: 2, menipis: false })
+  })
+  it('tetap memberi saran tanpa riwayat', () => {
+    expect(jalan({ stok: 1, stok_min: 2 })).toMatchObject({ sumber: 'belum', menipis: true, saran: 3 })
+    expect(jalan({ stok: 0, stok_min: null })).toMatchObject({ menipis: true, saran: 1 })
+    expect(jalan({ stok: 4, stok_min: null })).toMatchObject({ menipis: false, saran: 0 })
+  })
+  it('tidak mengingatkan bila stok aman diisi nol', () => {
+    expect(jalan({ stok: 0, stok_min: 0 })).toMatchObject({ menipis: false, saran: 0 })
+  })
+  it('menaruh yang menipis di urutan pertama', () => {
+    const produk = [baru('produk', { nama: 'Zaitun', stok: 0 })]
+    const k = kebiasaan({ produk, belanja: [{ ...lalu, nama: 'Apel' }], opname: [] }, '2027-04')
+    expect(saranBelanja(k, []).map((x) => x.nama)).toEqual(['Zaitun', 'Apel'])
   })
 })
 

@@ -15,8 +15,8 @@ export function buatExcel(data: Data): Promise<Blob> {
   return writeXlsxFile([
     lembar('Belanja', ['Tanggal beli', 'Barang', 'Jumlah', 'Satuan', 'Harga satuan', 'Total'],
       data.belanja.map((b) => [b.dibeli_pada ?? 'Belum dibeli', b.nama, b.jumlah, b.satuan, b.harga, b.harga === null ? null : b.harga * b.jumlah])),
-    lembar('Stok', ['Barang', 'Kategori', 'Stok', 'Satuan', 'Batas minimal', 'Harga terakhir'],
-      data.produk.map((p) => [p.nama, p.kategori, p.stok, p.satuan, p.stok_min, p.harga_terakhir])),
+    lembar('Stok', ['Barang', 'Kategori', 'Stok', 'Satuan', 'Stok aman', 'Harga terakhir'],
+      data.produk.map((p) => [p.nama, p.kategori, p.stok, p.satuan, p.stok_min ?? 'otomatis', p.harga_terakhir])),
     lembar('Stock opname', ['Tanggal', 'Barang', 'Tercatat', 'Hasil hitung', 'Selisih', 'Satuan'],
       data.opname.flatMap((o) => o.hasil.map((h) => [o.tanggal, h.nama, h.tercatat, h.fisik, h.fisik - h.tercatat, h.satuan]))),
     lembar('Kendaraan', ['Nama', 'Jenis', 'Nomor polisi', 'Tahun', 'Kilometer', 'Pajak berikutnya', 'STNK berikutnya', 'Servis berikutnya', 'Servis di km'],

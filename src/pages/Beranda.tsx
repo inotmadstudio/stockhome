@@ -1,7 +1,9 @@
-import { ArrowRight, CalendarClock, PackageOpen } from 'lucide-react'
-import { biayaTahun, dibeliBulan, hariIni, namaBulan, pengingat, perluDibeli, ringkasBarang, rupiah, totalBelanja } from '../data/hitung'
+import { ArrowRight, CalendarClock, ClipboardList, PackageOpen } from 'lucide-react'
+import { biayaTahun, dibeliBulan, hariIni, kebiasaan, namaBulan, pengingat, ringkasBarang, rupiah, saranBelanja, totalBelanja } from '../data/hitung'
+import { bentrokOpname } from '../data/opname'
 import { useGudang } from '../data/pakai'
 import { Kosong } from '../ui/bagian'
+import { UndanganMasuk } from './Rumah'
 
 export function Beranda() {
   const { data } = useGudang()
@@ -9,12 +11,14 @@ export function Beranda() {
   const bulan = kini.slice(0, 7)
   const sisa = data.belanja.filter((b) => !b.dibeli_pada).length
   const ingat = pengingat(data.kendaraan, kini)
-  const tipis = perluDibeli(data.produk, data.belanja)
+  const tipis = saranBelanja(kebiasaan(data, bulan), data.belanja).filter((k) => k.menipis)
+  const bentrok = bentrokOpname(data.produk, data.opname)
   const barang = ringkasBarang(data.barang)
 
   return (
     <div className="beranda">
       <h1 className="tersembunyi">Beranda</h1>
+      <UndanganMasuk />
       <div className="rumah">
         <a href="#/belanja" className="laci-atap">
           <svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden>
@@ -42,12 +46,24 @@ export function Beranda() {
 
       <section>
         <h2>Perlu diperhatikan</h2>
-        {!ingat.length && !tipis.length ? (
+        {!ingat.length && !tipis.length && !bentrok.length ? (
           <Kosong judul="Semua aman">
             Stok yang menipis serta jadwal pajak dan servis akan muncul di sini.
           </Kosong>
         ) : (
           <ul className="daftar">
+            {bentrok.length > 0 && (
+              <li>
+                <a href="#/belanja/opname" className="baris">
+                  <ClipboardList className="kuning" aria-hidden />
+                  <span className="isi">
+                    <b>{bentrok.length} barang dihitung berbeda</b>
+                    <small>Pilih jumlah yang benar: {bentrok.slice(0, 4).map((b) => b.produk.nama).join(', ')}</small>
+                  </span>
+                  <ArrowRight aria-hidden />
+                </a>
+              </li>
+            )}
             {ingat.map((p) => (
               <li key={p.kendaraan.id + p.judul + p.ket}>
                 <a href={`#/kendaraan/${p.kendaraan.id}`} className="baris">

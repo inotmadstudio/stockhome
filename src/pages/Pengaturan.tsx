@@ -1,14 +1,15 @@
-import { Download, FileSpreadsheet, LogOut, RefreshCw, Trash2, Upload } from 'lucide-react'
+import { Download, FileSpreadsheet, ListChecks, LogOut, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { type ChangeEvent, useState } from 'react'
 import { dataLama } from '../data/bersih'
 import { bacaCadangan, buatCadangan } from '../data/gudang'
 import { hariIni } from '../data/hitung'
-import { gudang, rakFoto, useGudang, useRakFoto } from '../data/pakai'
-import { sesiTersimpan, supabase } from '../data/supabase'
+import { gudang, useGudang, useRakFoto } from '../data/pakai'
+import { lupakanAkun } from '../data/sesi'
+import { supabase } from '../data/supabase'
 import { Kosong } from '../ui/bagian'
-import { buangDraf } from '../data/opname'
 import { kabari } from '../ui/Kabar'
 import { Lembar } from '../ui/Lembar'
+import { Rumah, UndanganMasuk } from './Rumah'
 
 function unduh(isi: Blob, akhiran: string) {
   const a = document.createElement('a')
@@ -26,9 +27,9 @@ const STATUS = {
 }
 
 /** Tabel atau kolom yang dibutuhkan aplikasi belum ada di database. */
-const SKEMA_LAMA = ['PGRST204', 'PGRST205', '42P01', '42703']
+const SKEMA_LAMA = ['PGRST202', 'PGRST204', 'PGRST205', '42P01', '42703']
 
-export function Pengaturan({ email }: { email?: string }) {
+export function Pengaturan({ akun }: { akun?: { id: string; email: string } }) {
   const g = useGudang()
   const foto = useRakFoto()
   const tertunda = g.belumTerkirim + foto.tertunda
@@ -51,7 +52,7 @@ export function Pengaturan({ email }: { email?: string }) {
     if (!berkas) return
     try {
       const aksi = bacaCadangan(await berkas.text())
-      kabari(`${aksi.length} data dipulihkan`, gudang.lakukan(aksi))
+      kabari(`${aksi.length} data dipulihkan`, gudang.lakukan(aksi, true))
     } catch {
       kabari('Berkas ini bukan cadangan StockHome. Pilih berkas .json yang diunduh dari sini.')
     }
@@ -59,22 +60,18 @@ export function Pengaturan({ email }: { email?: string }) {
 
   const keluar = async () => {
     // Hanya perangkat ini; perangkat lain tetap masuk.
-    const id = sesiTersimpan()?.user.id
+    const { pemilikData } = gudang
     const { error } = await supabase!.auth.signOut({ scope: 'local' })
     if (error) kabari('Belum bisa keluar. Periksa internet, lalu coba lagi.')
-    else if (id) {
-      gudang.lupakan(id)
-      buangDraf()
-      await rakFoto.keluar(true)
-    }
+    else if (akun) await lupakanAkun(akun.id, pemilikData)
   }
 
   return (
     <div className="sempit">
       <h1>Pengaturan</h1>
       <section>
-        <h2>{email ? 'Akun' : 'Penyimpanan'}</h2>
-        {email && <p><b>{email}</b></p>}
+        <h2>{akun ? 'Akun' : 'Penyimpanan'}</h2>
+        {akun && <p><b>{akun.email}</b></p>}
         <p>{STATUS[g.status]}</p>
         {foto.tertunda > 0 && <p>{foto.tertunda} foto {foto.gagal ? 'belum terkirim. Foto tetap aman di perangkat ini.' : 'sedang dikirim.'}</p>}
         {SKEMA_LAMA.includes(g.galat) && (
@@ -91,6 +88,14 @@ export function Pengaturan({ email }: { email?: string }) {
             </button>
           </div>
         )}
+      </section>
+      {akun && <><UndanganMasuk /><Rumah akun={akun.id} /></>}
+      <section>
+        <h2>Menu pilihan</h2>
+        <p>Ubah isi menu kategori, satuan, lokasi, dan lainnya.</p>
+        <div className="tombol-tombol">
+          <a className="tombol lembut" href="#/pengaturan/pilihan"><ListChecks aria-hidden /> Atur menu pilihan</a>
+        </div>
       </section>
       <section>
         <h2>Salinan data</h2>

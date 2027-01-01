@@ -10,7 +10,7 @@ import { Formulir, type Kolom } from '../ui/Formulir'
 import { kabari } from '../ui/Kabar'
 import { Lembar } from '../ui/Lembar'
 
-const IKON: Record<string, typeof Motorbike> = { Motor: Motorbike, Mobil: Car, Lainnya: Truck }
+const IKON: Record<string, typeof Motorbike> = { Motor: Motorbike, Mobil: Car }
 const TIPE = [
   { nilai: 'servis', teks: 'Servis' },
   { nilai: 'bbm', teks: 'Isi BBM' },
@@ -18,7 +18,7 @@ const TIPE = [
   { nilai: 'stnk', teks: 'STNK 5 tahunan' },
   { nilai: 'lainnya', teks: 'Biaya lain' },
 ]
-const namaTipe = (t: string) => TIPE.find((x) => x.nilai === t)?.teks ?? 'Biaya lain'
+const namaTipe = (t: string) => TIPE.find((x) => x.nilai === t)?.teks ?? (t || 'Biaya lain')
 
 export function HalamanKendaraan() {
   const { data } = useGudang()
@@ -135,8 +135,9 @@ export function DetailKendaraan({ id }: { id: string }) {
 function FormKendaraan({ k, tutup }: { k: Kendaraan | null; tutup: () => void }) {
   const { data } = useGudang()
   const kolom: Kolom<Kendaraan>[] = [
+    { kunci: 'foto', label: 'Gambar kendaraan', tipe: 'foto' },
     { kunci: 'nama', label: 'Nama kendaraan', wajib: true, bantu: 'Misalnya Beat Ayah atau Avanza' },
-    { kunci: 'jenis', label: 'Jenis', tipe: 'pilih', opsi: Object.keys(IKON), separuh: true },
+    { kunci: 'jenis', label: 'Jenis', menu: 'jenis_kendaraan', separuh: true },
     { kunci: 'plat', label: 'Nomor polisi', separuh: true },
     { kunci: 'tahun', label: 'Tahun', tipe: 'tahun', separuh: true },
     { kunci: 'km', label: 'Kilometer sekarang', tipe: 'bulat', separuh: true },
@@ -144,7 +145,6 @@ function FormKendaraan({ k, tutup }: { k: Kendaraan | null; tutup: () => void })
     { kunci: 'stnk_berikutnya', label: 'Jatuh tempo STNK 5 tahunan', tipe: 'tanggal' },
     { kunci: 'servis_berikutnya', label: 'Tanggal servis lagi', tipe: 'tanggal', separuh: true },
     { kunci: 'servis_km', label: 'Atau di kilometer', tipe: 'bulat', separuh: true },
-    { kunci: 'foto', label: 'Gambar kendaraan', tipe: 'foto' },
   ]
   return (
     <Lembar judul={k ? 'Ubah kendaraan' : 'Tambah kendaraan'} tutup={tutup}>
@@ -152,7 +152,7 @@ function FormKendaraan({ k, tutup }: { k: Kendaraan | null; tutup: () => void })
         awal={k ?? baru('kendaraan', { jenis: 'Motor' })}
         kolom={kolom}
         simpan={(v) => {
-          gudang.lakukan([{ tabel: 'kendaraan', simpan: { ...v, plat: v.plat.toUpperCase() } }])
+          gudang.lakukan([{ tabel: 'kendaraan', dari: k ?? undefined, simpan: { ...v, plat: v.plat.toUpperCase() } }])
           tutup()
         }}
         hapus={k ? () => {
@@ -173,9 +173,9 @@ function FormCatatan({ k, c, tutup }: { k: Kendaraan; c: Catatan | null; tutup: 
   // Jadwal berikutnya hanya diatur saat mencatat baru, supaya mengoreksi catatan lama tidak menggeser jadwal.
   const jadwal = (...tipe: string[]) => (v: V) => !c && tipe.includes(v.tipe)
   const kolom: Kolom<V>[] = [
-    { kunci: 'tipe', label: 'Jenis catatan', tipe: 'pilih', opsi: TIPE },
+    { kunci: 'tipe', label: 'Jenis catatan', menu: 'tipe_catatan', tetap: TIPE },
     { kunci: 'tanggal', label: 'Tanggal', tipe: 'tanggal', wajib: true, separuh: true },
-    { kunci: 'biaya', label: 'Biaya', tipe: 'rupiah', separuh: true },
+    { kunci: 'biaya', label: 'Biaya', tipe: 'rupiah', separuh: true, bantu: 'Boleh diisi nanti' },
     { kunci: 'km', label: 'Kilometer', tipe: 'bulat', separuh: true },
     { kunci: 'liter', label: 'Liter', tipe: 'angka', separuh: true, tampil: (v) => v.tipe === 'bbm' },
     { kunci: 'keterangan', label: 'Keterangan', tipe: 'panjang' },
@@ -201,8 +201,8 @@ function FormCatatan({ k, c, tutup }: { k: Kendaraan; c: Catatan | null; tutup: 
         simpan={({ pajak_berikutnya, stnk_berikutnya, servis_berikutnya, servis_km, ...isi }) => {
           if (isi.tipe !== 'bbm') isi.liter = null
           const km = isi.km === null ? k.km : Math.max(isi.km, k.km ?? 0)
-          const aksi: Aksi[] = [{ tabel: 'catatan_kendaraan', simpan: isi }]
-          if (!c) aksi.push({ tabel: 'kendaraan', simpan: { ...k, km, pajak_berikutnya, stnk_berikutnya, servis_berikutnya, servis_km } })
+          const aksi: Aksi[] = [{ tabel: 'catatan_kendaraan', dari: c ?? undefined, simpan: isi }]
+          if (!c) aksi.push({ tabel: 'kendaraan', dari: k, simpan: { ...k, km, pajak_berikutnya, stnk_berikutnya, servis_berikutnya, servis_km } })
           gudang.lakukan(aksi)
           tutup()
         }}

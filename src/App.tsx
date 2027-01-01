@@ -1,14 +1,16 @@
 import type { Session } from '@supabase/supabase-js'
 import { Motorbike, CloudOff, House, Settings, ShoppingBasket, Sofa } from 'lucide-react'
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { gudang, rakFoto, useGudang, useRakFoto } from './data/pakai'
-import { awanFotoSupabase, awanSupabase, sesiTersimpan, supabase } from './data/supabase'
+import { useGudang, useRakFoto } from './data/pakai'
+import { keluarAkun, masukAkun } from './data/sesi'
+import { sesiTersimpan, supabase } from './data/supabase'
 import logo from './logo.png'
 import { HalamanBarang } from './pages/Barang'
 import { Beranda } from './pages/Beranda'
 import { HalamanBelanja } from './pages/Belanja'
 import { DetailKendaraan, HalamanKendaraan } from './pages/Kendaraan'
 import { Masuk, SandiBaru } from './pages/Masuk'
+import { HalamanPilihan } from './pages/MenuPilihan'
 import { HalamanOpname } from './pages/Opname'
 import { Pengaturan } from './pages/Pengaturan'
 import { Kabar } from './ui/Kabar'
@@ -36,21 +38,14 @@ export function App() {
   useEffect(() => {
     if (!supabase) return
     const klien = supabase
-    const masuk = (id: string) => {
-      rakFoto.masuk(id, awanFotoSupabase(klien))
-      void gudang.masuk(id, awanSupabase(klien))
-    }
     const awal = sesiTersimpan()
-    if (awal) masuk(awal.user.id)
+    if (awal) masukAkun(klien, awal.user.id)
     const { data } = klien.auth.onAuthStateChange((kejadian, s) => {
       if (kejadian === 'PASSWORD_RECOVERY') setGantiSandi(true)
       // Supabase melarang memanggil fungsinya langsung di sini, jadi ditunda sesaat.
       setTimeout(() => {
-        if (s) masuk(s.user.id)
-        else if (kejadian === 'SIGNED_OUT') {
-          gudang.keluar()
-          void rakFoto.keluar()
-        }
+        if (s) masukAkun(klien, s.user.id)
+        else if (kejadian === 'SIGNED_OUT') keluarAkun()
         // Token belum bisa diperbarui karena tidak ada internet: tetap pakai sesi yang tersimpan.
         else if (sesiTersimpan()) return
         setSesi(s)
@@ -68,14 +63,14 @@ export function App() {
       ) : gantiSandi ? (
         <SandiBaru selesai={() => setGantiSandi(false)} />
       ) : (
-        <Kerangka email={sesi?.user.email} />
+        <Kerangka akun={sesi ? { id: sesi.user.id, email: sesi.user.email ?? '' } : undefined} />
       )}
       <Kabar />
     </>
   )
 }
 
-function Kerangka({ email }: { email?: string }) {
+function Kerangka({ akun }: { akun?: { id: string; email: string } }) {
   const alamat = useAlamat()
   const [bagian, id] = alamat.split('/')
   const g = useGudang()
@@ -118,7 +113,8 @@ function Kerangka({ email }: { email?: string }) {
           : bagian === 'belanja' ? <HalamanBelanja awalStok={id === 'stok'} key={id} />
           : bagian === 'kendaraan' ? (id ? <DetailKendaraan id={id} key={id} /> : <HalamanKendaraan />)
           : bagian === 'barang' ? <HalamanBarang />
-          : bagian === 'pengaturan' ? <Pengaturan email={email} />
+          : bagian === 'pengaturan' && id === 'pilihan' ? <HalamanPilihan />
+          : bagian === 'pengaturan' ? <Pengaturan akun={akun} />
           : <Beranda />}
       </main>
     </div>

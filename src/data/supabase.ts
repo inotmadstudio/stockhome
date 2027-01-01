@@ -25,37 +25,34 @@ export function sesiTersimpan(): Session | null {
 }
 
 const HALAMAN = 1000
-const KELOMPOK = 100
 
 export function awanSupabase(klien: SupabaseClient): Awan {
   return {
-    async tarik(tabel) {
+    async rumah() {
+      const { data, error } = await klien.rpc('rumah_saya')
+      if (error) throw error
+      return data
+    },
+    async tarik(pemilik, tabel) {
       const semua: unknown[] = []
       for (;;) {
         const { data, error } = await klien
-          .from(tabel).select('*').order('id').range(semua.length, semua.length + HALAMAN - 1)
+          .from(tabel).select('*').eq('user_id', pemilik).order('id').range(semua.length, semua.length + HALAMAN - 1)
         if (error) throw error
         semua.push(...data)
         // Batas baris di server bisa lebih kecil dari HALAMAN, jadi berhenti hanya saat kosong.
         if (!data.length) return semua
       }
     },
-    async kirim(tabel, baris) {
-      for (let i = 0; i < baris.length; i += KELOMPOK) {
-        const { error } = await klien.from(tabel).upsert(baris.slice(i, i + KELOMPOK))
-        if (error) throw error
-      }
-    },
-    async hapus(tabel, id) {
-      for (let i = 0; i < id.length; i += KELOMPOK) {
-        const { error } = await klien.from(tabel).delete().in('id', id.slice(i, i + KELOMPOK))
-        if (error) throw error
-      }
+    async kirim(pemilik, kelompok) {
+      const { data, error } = await klien.rpc('kirim_perubahan', { rumah: pemilik, kelompok })
+      if (error) throw error
+      return data
     },
   }
 }
 
-/** Foto ada di bucket privat; aturan di skema.sql membatasi tiap akun ke foldernya sendiri. */
+/** Foto ada di bucket privat; aturan di skema.sql membatasi tiap rumah ke foldernya sendiri. */
 export function awanFotoSupabase(klien: SupabaseClient): AwanFoto {
   const bucket = klien.storage.from('foto')
   return {
