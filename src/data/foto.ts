@@ -20,6 +20,10 @@ export type AwanFoto = {
 /** Catatan id foto, tanpa gambarnya. Tetap ada setelah keluar supaya penghapusan yang tertunda bisa selesai. */
 type Jejak = { acuan: string[]; lepas: Record<string, number> }
 
+/** Versi kecil disimpan sebagai berkas tersendiri di samping gambar aslinya. */
+const KECIL = '-kecil'
+const idAsli = (id: string) => id.replace(KECIL, '')
+
 const AWALAN = 'stockhome:v1:foto:'
 /** Foto yang dilepas baru dihapus setelah jeda ini, supaya Urungkan tetap mengembalikannya. */
 const JEDA_HAPUS = 10 * 60_000
@@ -72,10 +76,18 @@ export class RakFoto {
     this.kabari()
   }
 
-  async simpan(blob: Blob): Promise<string> {
+  async simpan({ besar, kecil }: { besar: Blob; kecil: Blob }): Promise<string> {
     const id = crypto.randomUUID()
-    await this.laci.taruh({ id, blob, terkirim: false, waktu: this.kini() })
+    const waktu = this.kini()
+    await this.laci.taruh({ id: id + KECIL, blob: kecil, terkirim: false, waktu })
+    await this.laci.taruh({ id, blob: besar, terkirim: false, waktu })
     return id
+  }
+
+  /** Versi kecil untuk daftar. Gambar yang belum punya versi kecil memakai aslinya. */
+  async ambilKecil(id: string): Promise<Blob | null> {
+    const asli = async () => (await this.laci.ambil(id))?.blob
+    return (await this.ambil(id + KECIL).catch(asli)) ?? this.ambil(id)
   }
 
   /** Mengambil dari perangkat, atau mengunduh sekali lalu menyimpannya. */
@@ -99,17 +111,18 @@ export class RakFoto {
       const antre: Rekam[] = []
       for (const r of await this.laci.semua()) {
         if (r.terkirim) continue
-        if (dipakai.has(r.id)) antre.push(r)
+        if (dipakai.has(idAsli(r.id))) antre.push(r)
         // Foto yang dipilih lalu formulirnya dibatalkan.
         else if (this.kini() - r.waktu > SEHARI) await this.laci.buang(r.id)
       }
-      this.tertunda = antre.length
+      const asli = (r: Rekam) => r.id === idAsli(r.id)
+      this.tertunda = antre.filter(asli).length
       this.kabari()
       for (const r of antre) {
         await awan.unggah(`${pemilik}/${r.id}.jpg`, r.blob)
         if (this.pemilik !== pemilik) return
         await this.laci.taruh({ ...r, terkirim: true })
-        this.tertunda--
+        if (asli(r)) this.tertunda--
         this.kabari()
       }
       await this.buangYangLepas(awan, pemilik, dipakai)
@@ -131,9 +144,10 @@ export class RakFoto {
       if (!dipakai.has(id)) lepas[id] = jejak.lepas[id] ?? this.kini()
     const habis = Object.keys(lepas).filter((id) => this.kini() - lepas[id] >= JEDA_HAPUS)
     if (habis.length) {
-      await awan.hapus(habis.map((id) => `${pemilik}/${id}.jpg`))
+      await awan.hapus(habis.flatMap((id) => [`${pemilik}/${id}.jpg`, `${pemilik}/${id}${KECIL}.jpg`]))
       for (const id of habis) {
         await this.laci.buang(id)
+        await this.laci.buang(id + KECIL)
         delete lepas[id]
       }
     }
@@ -170,25 +184,37 @@ export function laciIndexedDB(): Laci {
   }
 }
 
-const SISI_MAKS = 1280
+/** Cukup tajam untuk membaca tulisan di kemasan saat diperbesar. */
+const SISI_BESAR = 1280
+/** Tiga kali ukuran tampil di daftar, supaya tetap tajam di layar HP. */
+const SISI_KECIL = 240
 
 /**
- * Mengecilkan foto ke JPEG, biasanya di bawah 300 KB. Lokasi GPS dan data kamera ikut hilang
- * karena gambar ditulis ulang.
+ * Membuat dua versi JPEG: besar untuk dilihat, kecil untuk daftar. Lokasi GPS dan data kamera
+ * ikut hilang karena gambar ditulis ulang.
  */
-export async function kecilkan(berkas: Blob): Promise<Blob> {
+export async function kecilkan(berkas: Blob): Promise<{ besar: Blob; kecil: Blob }> {
   const gambar = await createImageBitmap(berkas, { imageOrientation: 'from-image' })
-  const skala = Math.min(1, SISI_MAKS / Math.max(gambar.width, gambar.height))
+  const besar = gambarUlang(gambar, SISI_BESAR)
+  gambar.close()
+  return { besar: await keJpeg(besar, 0.75), kecil: await keJpeg(gambarUlang(besar, SISI_KECIL), 0.7) }
+}
+
+function gambarUlang(sumber: ImageBitmap | HTMLCanvasElement, sisi: number) {
+  const skala = Math.min(1, sisi / Math.max(sumber.width, sumber.height))
   const kanvas = document.createElement('canvas')
-  kanvas.width = Math.max(1, Math.round(gambar.width * skala))
-  kanvas.height = Math.max(1, Math.round(gambar.height * skala))
+  kanvas.width = Math.max(1, Math.round(sumber.width * skala))
+  kanvas.height = Math.max(1, Math.round(sumber.height * skala))
   const k = kanvas.getContext('2d')!
+  k.imageSmoothingQuality = 'high'
   // JPEG tidak mengenal transparan; tanpa ini latarnya menjadi hitam.
   k.fillStyle = '#fff'
   k.fillRect(0, 0, kanvas.width, kanvas.height)
-  k.drawImage(gambar, 0, 0, kanvas.width, kanvas.height)
-  gambar.close()
-  return new Promise((ya, tidak) =>
-    kanvas.toBlob((b) => (b ? ya(b) : tidak(new Error('Gambar gagal dikecilkan'))), 'image/jpeg', 0.75),
-  )
+  k.drawImage(sumber, 0, 0, kanvas.width, kanvas.height)
+  return kanvas
 }
+
+const keJpeg = (kanvas: HTMLCanvasElement, mutu: number) =>
+  new Promise<Blob>((ya, tidak) =>
+    kanvas.toBlob((b) => (b ? ya(b) : tidak(new Error('Gambar gagal dikecilkan'))), 'image/jpeg', mutu),
+  )

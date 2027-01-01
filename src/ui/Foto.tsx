@@ -6,7 +6,7 @@ import { kabari } from './Kabar'
 import { Lembar } from './Lembar'
 
 /** Menampilkan satu foto. Foto baru dimuat ketika mendekati layar, supaya hemat kuota. */
-export function Foto({ id, alt, className = 'foto' }: { id: string; alt: string; className?: string }) {
+export function Foto({ id, alt, className = 'foto', besar = false }: { id: string; alt: string; className?: string; besar?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null)
   const [alamat, setAlamat] = useState('')
   const [gagal, setGagal] = useState(false)
@@ -17,7 +17,7 @@ export function Foto({ id, alt, className = 'foto' }: { id: string; alt: string;
       ([e]) => {
         if (!e.isIntersecting) return
         pengamat.disconnect()
-        rakFoto.ambil(id).then(
+        ;(besar ? rakFoto.ambil(id) : rakFoto.ambilKecil(id)).then(
           (b) => {
             if (batal) return
             if (!b) return setGagal(true)
@@ -35,7 +35,7 @@ export function Foto({ id, alt, className = 'foto' }: { id: string; alt: string;
       pengamat.disconnect()
       if (url) URL.revokeObjectURL(url)
     }
-  }, [id])
+  }, [id, besar])
   return (
     <span className={className} ref={ref}>
       {alamat ? <img src={alamat} alt={alt} /> : gagal && <ImageOff role="img" aria-label="Foto belum tersedia di perangkat ini" />}
@@ -77,7 +77,7 @@ export function FotoBaris({ foto, nama, tambah }: { foto: string[]; nama: string
       {buka && (
         <Lembar judul={nama} tutup={() => setBuka(false)}>
           <div className="deret-foto">
-            {foto.map((id, i) => <Foto key={id} id={id} alt={`${nama}, gambar ${i + 1}`} className="foto-besar" />)}
+            {foto.map((id, i) => <Foto key={id} id={id} alt={`${nama}, gambar ${i + 1}`} className="foto-besar" besar />)}
           </div>
         </Lembar>
       )}
@@ -138,7 +138,7 @@ export function InputFoto({
       )}
       {besar && (
         <Lembar judul="Foto" tutup={() => setBesar(null)}>
-          <Foto id={besar} alt="Foto ukuran penuh" className="foto-besar" />
+          <Foto id={besar} alt="Foto ukuran penuh" className="foto-besar" besar />
         </Lembar>
       )}
     </div>
