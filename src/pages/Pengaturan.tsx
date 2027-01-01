@@ -1,9 +1,12 @@
-import { Download, FileSpreadsheet, LogOut, RefreshCw, Upload } from 'lucide-react'
+import { Download, FileSpreadsheet, LogOut, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { type ChangeEvent, useState } from 'react'
+import { dataLama } from '../data/bersih'
 import { bacaCadangan, buatCadangan } from '../data/gudang'
 import { hariIni } from '../data/hitung'
-import { gudang, useGudang } from '../data/pakai'
+import { gudang, rakFoto, useGudang, useRakFoto } from '../data/pakai'
 import { sesiTersimpan, supabase } from '../data/supabase'
+import { Kosong } from '../ui/bagian'
+import { buangDraf } from '../data/opname'
 import { kabari } from '../ui/Kabar'
 import { Lembar } from '../ui/Lembar'
 
@@ -22,10 +25,14 @@ const STATUS = {
   tertunda: 'Ada perubahan yang belum terkirim. Data tetap aman di perangkat ini.',
 }
 
-const TABEL_BELUM_ADA = ['PGRST205', '42P01']
+/** Tabel atau kolom yang dibutuhkan aplikasi belum ada di database. */
+const SKEMA_LAMA = ['PGRST204', 'PGRST205', '42P01', '42703']
 
 export function Pengaturan({ email }: { email?: string }) {
   const g = useGudang()
+  const foto = useRakFoto()
+  const tertunda = g.belumTerkirim + foto.tertunda
+  const [bersih, setBersih] = useState(false)
   const [tanyaKeluar, setTanyaKeluar] = useState(false)
 
   const excel = async () => {
@@ -55,7 +62,11 @@ export function Pengaturan({ email }: { email?: string }) {
     const id = sesiTersimpan()?.user.id
     const { error } = await supabase!.auth.signOut({ scope: 'local' })
     if (error) kabari('Belum bisa keluar. Periksa internet, lalu coba lagi.')
-    else if (id) gudang.lupakan(id)
+    else if (id) {
+      gudang.lupakan(id)
+      buangDraf()
+      await rakFoto.keluar(true)
+    }
   }
 
   return (
@@ -65,8 +76,9 @@ export function Pengaturan({ email }: { email?: string }) {
         <h2>{email ? 'Akun' : 'Penyimpanan'}</h2>
         {email && <p><b>{email}</b></p>}
         <p>{STATUS[g.status]}</p>
-        {TABEL_BELUM_ADA.includes(g.galat) && (
-          <p className="peringatan">Tabel database belum dibuat. Jalankan isi berkas supabase/skema.sql di SQL Editor Supabase, lalu samakan lagi.</p>
+        {foto.tertunda > 0 && <p>{foto.tertunda} foto {foto.gagal ? 'belum terkirim. Foto tetap aman di perangkat ini.' : 'sedang dikirim.'}</p>}
+        {SKEMA_LAMA.includes(g.galat) && (
+          <p className="peringatan">Database perlu diperbarui. Jalankan isi berkas terbaru supabase/skema.sql di SQL Editor Supabase, lalu samakan lagi.</p>
         )}
         {!supabase && <p className="redup">Data akan hilang bila riwayat browser dihapus, jadi unduh cadangan secara berkala.</p>}
         {supabase && (
@@ -74,7 +86,7 @@ export function Pengaturan({ email }: { email?: string }) {
             <button className="tombol lembut" disabled={g.status === 'mengirim'} onClick={() => void gudang.sinkron()}>
               <RefreshCw aria-hidden /> Samakan sekarang
             </button>
-            <button className="tombol lembut" onClick={() => (g.belumTerkirim ? setTanyaKeluar(true) : void keluar())}>
+            <button className="tombol lembut" onClick={() => (tertunda ? setTanyaKeluar(true) : void keluar())}>
               <LogOut aria-hidden /> Keluar
             </button>
           </div>
@@ -82,7 +94,7 @@ export function Pengaturan({ email }: { email?: string }) {
       </section>
       <section>
         <h2>Salinan data</h2>
-        <p>Simpan berkasnya ke Google Drive. Excel untuk dibaca, cadangan untuk dipulihkan ke aplikasi ini.</p>
+        <p>Simpan berkasnya ke Google Drive. Excel untuk dibaca, cadangan untuk dipulihkan ke aplikasi ini. Foto tidak ikut di kedua berkas.</p>
         <div className="tombol-tombol">
           <button className="tombol lembut" onClick={() => void excel()}><FileSpreadsheet aria-hidden /> Unduh Excel</button>
           <button className="tombol lembut" onClick={() => unduh(new Blob([buatCadangan(g.data)], { type: 'application/json' }), 'json')}>
@@ -95,13 +107,21 @@ export function Pengaturan({ email }: { email?: string }) {
         </div>
       </section>
       <section>
+        <h2>Data yang tidak dipakai</h2>
+        <p>Satu data bisa dihapus dengan mengetuknya, lalu pilih Hapus. Untuk menghapus banyak data lama sekaligus, pakai tombol ini.</p>
+        <div className="tombol-tombol">
+          <button className="tombol lembut" onClick={() => setBersih(true)}><Trash2 aria-hidden /> Pilih data lama</button>
+        </div>
+      </section>
+      <section>
         <h2>Pasang di HP</h2>
         <p><b>Android:</b> buka menu Chrome, lalu pilih Tambahkan ke layar utama.</p>
         <p><b>iPhone:</b> buka di Safari, ketuk Bagikan, lalu pilih Tambah ke Layar Utama.</p>
       </section>
+      {bersih && <Bersihkan tutup={() => setBersih(false)} />}
       {tanyaKeluar && (
         <Lembar judul="Keluar sekarang?" tutup={() => setTanyaKeluar(false)}>
-          <p>{g.belumTerkirim} perubahan belum terkirim ke akun dan akan hilang bila Anda keluar.</p>
+          <p>{tertunda} perubahan atau foto belum terkirim ke akun dan akan hilang bila Anda keluar.</p>
           <div className="aksi-form">
             <button className="tombol bahaya" onClick={() => void keluar()}>Tetap keluar</button>
             <button className="tombol utama" onClick={() => setTanyaKeluar(false)}>Jangan keluar</button>
@@ -109,5 +129,48 @@ export function Pengaturan({ email }: { email?: string }) {
         </Lembar>
       )}
     </div>
+  )
+}
+
+function Bersihkan({ tutup }: { tutup: () => void }) {
+  const { data } = useGudang()
+  const [pilih, setPilih] = useState<string[]>([])
+  const kelompok = dataLama(data, hariIni())
+  const aksi = kelompok.filter((k) => pilih.includes(k.kunci)).flatMap((k) => k.aksi)
+  return (
+    <Lembar judul="Hapus data lama" tutup={tutup}>
+      {kelompok.length ? (
+        <div className="formulir">
+          <p className="redup">Data terhapus dari semua perangkat. Unduh cadangan dulu bila masih ragu.</p>
+          <ul className="daftar">
+            {kelompok.map((k) => (
+              <li key={k.kunci}>
+                <label className="baris">
+                  <input
+                    type="checkbox" className="cek" checked={pilih.includes(k.kunci)}
+                    onChange={(e) => setPilih(e.target.checked ? [...pilih, k.kunci] : pilih.filter((x) => x !== k.kunci))}
+                  />
+                  <span className="isi"><b>{k.judul}</b><small>{k.ket}</small></span>
+                  <span className="nilai">{k.aksi.length} data</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          <div className="aksi-form">
+            <button
+              className="tombol bahaya lebar" disabled={!aksi.length}
+              onClick={() => {
+                kabari(`${aksi.length} data dihapus`, gudang.lakukan(aksi))
+                tutup()
+              }}
+            >
+              Hapus {aksi.length} data
+            </button>
+          </div>
+        </div>
+      ) : (
+        <Kosong judul="Tidak ada data lama">Semua data masih baru atau masih dipakai.</Kosong>
+      )}
+    </Lembar>
   )
 }

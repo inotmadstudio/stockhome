@@ -1,4 +1,9 @@
-type Dasar = { id: string; dibuat: string }
+type Dasar = {
+  id: string
+  dibuat: string
+  /** Id foto; berkasnya diurus oleh data/foto.ts. */
+  foto: string[]
+}
 
 export type Produk = Dasar & {
   nama: string
@@ -51,17 +56,29 @@ export type Barang = Dasar & {
   catatan: string
 }
 
+export type HasilOpname = {
+  produk_id: string
+  nama: string
+  satuan: string
+  tercatat: number
+  fisik: number
+  /** Pembelian bertanggal sama yang sudah ikut terhitung, supaya tidak dihitung dua kali. */
+  beli_hari_itu: number
+}
+export type Opname = Dasar & { tanggal: string; hasil: HasilOpname[] }
+
 export type Data = {
   produk: Produk[]
   belanja: Belanja[]
   kendaraan: Kendaraan[]
   catatan_kendaraan: Catatan[]
   barang: Barang[]
+  opname: Opname[]
 }
 export type Tabel = keyof Data
 export type Baris<T extends Tabel> = Data[T][number]
 
-type Jenis = 'teks' | 'teks?' | 'angka' | 'angka?' | 'tanggal' | 'tanggal?'
+type Jenis = 'teks' | 'teks?' | 'angka' | 'angka?' | 'tanggal' | 'tanggal?' | 'hasil'
 
 const KOLOM: { [T in Tabel]: Record<Exclude<keyof Baris<T>, keyof Dasar>, Jenis> } = {
   produk: { nama: 'teks', kategori: 'teks', satuan: 'teks', stok: 'angka', stok_min: 'angka', harga_terakhir: 'angka?' },
@@ -77,11 +94,12 @@ const KOLOM: { [T in Tabel]: Record<Exclude<keyof Baris<T>, keyof Dasar>, Jenis>
     nama: 'teks', kategori: 'teks', lokasi: 'teks', tanggal_beli: 'tanggal?', harga_beli: 'angka?', harga_jual: 'angka?',
     status: 'teks', tanggal_jual: 'tanggal?', catatan: 'teks',
   },
+  opname: { tanggal: 'tanggal', hasil: 'hasil' },
 }
 
 export const TABEL = Object.keys(KOLOM) as Tabel[]
 
-export const dataKosong = (): Data => ({ produk: [], belanja: [], kendaraan: [], catatan_kendaraan: [], barang: [] })
+export const dataKosong = (): Data => ({ produk: [], belanja: [], kendaraan: [], catatan_kendaraan: [], barang: [], opname: [] })
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
@@ -92,6 +110,13 @@ function tanggalSah(nilai: unknown): string | null {
   return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(nilai) ? nilai : null
 }
 
+const rapikanHasil = (nilai: unknown): HasilOpname[] =>
+  (Array.isArray(nilai) ? nilai : []).flatMap((h) =>
+    h && typeof h.nama === 'string' && Number.isFinite(h.tercatat) && Number.isFinite(h.fisik)
+      ? { produk_id: String(h.produk_id ?? ''), nama: h.nama, satuan: String(h.satuan ?? ''), tercatat: h.tercatat, fisik: h.fisik, beli_hari_itu: Number(h.beli_hari_itu) || 0 }
+      : [],
+  )
+
 /**
  * Merapikan baris dari database atau berkas cadangan ke bentuk yang dikenal aplikasi.
  * Mengembalikan null bila baris tidak bisa dipakai.
@@ -101,10 +126,13 @@ export function rapikan<T extends Tabel>(tabel: T, mentah: unknown): Baris<T> | 
   const m = mentah as Record<string, unknown>
   if (typeof m.id !== 'string' || !UUID.test(m.id)) return null
   const dibuat = typeof m.dibuat === 'string' && !Number.isNaN(Date.parse(m.dibuat)) ? m.dibuat : new Date(0).toISOString()
-  const hasil: Record<string, unknown> = { id: m.id, dibuat }
+  const foto = Array.isArray(m.foto) ? m.foto.filter((f) => typeof f === 'string' && UUID.test(f)) : []
+  const hasil: Record<string, unknown> = { id: m.id, dibuat, foto }
   for (const [kolom, jenis] of Object.entries(KOLOM[tabel]) as [string, Jenis][]) {
     const nilai = m[kolom]
-    if (jenis.startsWith('teks')) {
+    if (jenis === 'hasil') {
+      hasil[kolom] = rapikanHasil(nilai)
+    } else if (jenis.startsWith('teks')) {
       hasil[kolom] = typeof nilai === 'string' ? nilai : jenis === 'teks' ? '' : null
     } else if (jenis.startsWith('tanggal')) {
       hasil[kolom] = tanggalSah(nilai)
