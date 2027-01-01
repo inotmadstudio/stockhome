@@ -5,12 +5,9 @@ import { type Barang, baru } from '../data/model'
 import { gudang, useGudang } from '../data/pakai'
 import { Cari, Kosong, Pilihan } from '../ui/bagian'
 import { Foto } from '../ui/Foto'
-import { Formulir, type Kolom, unik } from '../ui/Formulir'
+import { Formulir, type Kolom } from '../ui/Formulir'
 import { kabari } from '../ui/Kabar'
 import { Lembar } from '../ui/Lembar'
-
-const KATEGORI = ['Elektronik', 'Perabot', 'Peralatan dapur', 'Perkakas', 'Hobi', 'Mainan', 'Pakaian', 'Perhiasan']
-const LOKASI = ['Ruang tamu', 'Ruang keluarga', 'Kamar utama', 'Kamar anak', 'Dapur', 'Garasi', 'Gudang']
 
 export function HalamanBarang() {
   const { data } = useGudang()
@@ -88,19 +85,18 @@ export function HalamanBarang() {
 }
 
 function FormBarang({ b, tutup }: { b: Barang | null; tutup: () => void }) {
-  const { data } = useGudang()
   const terjual = (v: Barang) => v.status === 'terjual'
   const kolom: Kolom<Barang>[] = [
+    { kunci: 'foto', label: 'Gambar barang', tipe: 'foto' },
     { kunci: 'nama', label: 'Nama barang', wajib: true },
-    { kunci: 'kategori', label: 'Kategori', saran: unik(...KATEGORI, ...data.barang.map((x) => x.kategori)), separuh: true },
-    { kunci: 'lokasi', label: 'Lokasi', saran: unik(...LOKASI, ...data.barang.map((x) => x.lokasi)), separuh: true },
+    { kunci: 'kategori', label: 'Kategori', menu: 'kategori_barang', separuh: true },
+    { kunci: 'lokasi', label: 'Lokasi', menu: 'lokasi', separuh: true },
     { kunci: 'harga_beli', label: 'Harga beli', tipe: 'rupiah', separuh: true, bantu: 'Boleh diisi nanti' },
     { kunci: 'tanggal_beli', label: 'Tanggal beli', tipe: 'tanggal', separuh: true },
     { kunci: 'status', label: 'Status', tipe: 'pilih', opsi: [{ nilai: 'dimiliki', teks: 'Masih dimiliki' }, { nilai: 'terjual', teks: 'Sudah terjual' }] },
-    { kunci: 'harga_jual', label: (v) => (terjual(v) ? 'Harga terjual' : 'Perkiraan harga jual'), tipe: 'rupiah', separuh: true },
+    { kunci: 'harga_jual', label: (v) => (terjual(v) ? 'Harga terjual' : 'Perkiraan harga jual'), tipe: 'rupiah', separuh: true, bantu: 'Boleh diisi nanti' },
     { kunci: 'tanggal_jual', label: 'Tanggal terjual', tipe: 'tanggal', wajib: true, separuh: true, tampil: terjual },
     { kunci: 'catatan', label: 'Catatan', tipe: 'panjang', bantu: 'Misalnya masa garansi atau nomor seri' },
-    { kunci: 'foto', label: 'Gambar barang', tipe: 'foto' },
   ]
   return (
     <Lembar judul={b ? 'Ubah barang' : 'Tambah barang'} tutup={tutup}>
@@ -117,7 +113,7 @@ function FormBarang({ b, tutup }: { b: Barang | null; tutup: () => void }) {
           ) : null
         }
         simpan={(v) => {
-          gudang.lakukan([{ tabel: 'barang', simpan: v }])
+          gudang.lakukan([{ tabel: 'barang', dari: b ?? undefined, simpan: v }])
           tutup()
         }}
         hapus={b ? () => {

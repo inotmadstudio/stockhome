@@ -10,7 +10,12 @@ export type Produk = Dasar & {
   kategori: string
   satuan: string
   stok: number
-  stok_min: number
+  /** Stok aman. Kosong berarti dihitung otomatis dari pemakaian; nol berarti tidak diingatkan. */
+  stok_min: number | null
+  /** Bagian stok yang berasal dari hitungan fisik; lihat gabung.ts. */
+  koreksi: number
+  /** Stock opname terakhir yang menghitung stok ini. */
+  hitung_id: string | null
   harga_terakhir: number | null
 }
 export type Belanja = Dasar & {
@@ -64,8 +69,16 @@ export type HasilOpname = {
   fisik: number
   /** Pembelian bertanggal sama yang sudah ikut terhitung, supaya tidak dihitung dua kali. */
   beli_hari_itu: number
+  /** Koreksi dan opname terakhir barang ini ketika dihitung. */
+  koreksi: number
+  dasar: string | null
+  /** Tidak dipilih ketika dua orang menghitung berbeda. */
+  batal?: boolean
 }
-export type Opname = Dasar & { tanggal: string; hasil: HasilOpname[] }
+export type Opname = Dasar & { tanggal: string; oleh: string; hasil: HasilOpname[] }
+
+/** Perubahan pengguna atas isi sebuah menu; lihat pilihan.ts. */
+export type Pilihan = Dasar & { menu: string; nama: string; dihapus: boolean }
 
 export type Data = {
   produk: Produk[]
@@ -74,14 +87,15 @@ export type Data = {
   catatan_kendaraan: Catatan[]
   barang: Barang[]
   opname: Opname[]
+  pilihan: Pilihan[]
 }
 export type Tabel = keyof Data
 export type Baris<T extends Tabel> = Data[T][number]
 
-type Jenis = 'teks' | 'teks?' | 'angka' | 'angka?' | 'tanggal' | 'tanggal?' | 'hasil'
+type Jenis = 'teks' | 'teks?' | 'angka' | 'angka?' | 'tanggal' | 'tanggal?' | 'hasil' | 'ya'
 
 const KOLOM: { [T in Tabel]: Record<Exclude<keyof Baris<T>, keyof Dasar>, Jenis> } = {
-  produk: { nama: 'teks', kategori: 'teks', satuan: 'teks', stok: 'angka', stok_min: 'angka', harga_terakhir: 'angka?' },
+  produk: { nama: 'teks', kategori: 'teks', satuan: 'teks', stok: 'angka', stok_min: 'angka?', koreksi: 'angka', hitung_id: 'teks?', harga_terakhir: 'angka?' },
   belanja: { produk_id: 'teks?', nama: 'teks', jumlah: 'angka', satuan: 'teks', harga: 'angka?', dibeli_pada: 'tanggal?' },
   kendaraan: {
     nama: 'teks', jenis: 'teks', plat: 'teks', tahun: 'angka?', km: 'angka?',
@@ -94,12 +108,13 @@ const KOLOM: { [T in Tabel]: Record<Exclude<keyof Baris<T>, keyof Dasar>, Jenis>
     nama: 'teks', kategori: 'teks', lokasi: 'teks', tanggal_beli: 'tanggal?', harga_beli: 'angka?', harga_jual: 'angka?',
     status: 'teks', tanggal_jual: 'tanggal?', catatan: 'teks',
   },
-  opname: { tanggal: 'tanggal', hasil: 'hasil' },
+  opname: { tanggal: 'tanggal', oleh: 'teks', hasil: 'hasil' },
+  pilihan: { menu: 'teks', nama: 'teks', dihapus: 'ya' },
 }
 
 export const TABEL = Object.keys(KOLOM) as Tabel[]
 
-export const dataKosong = (): Data => ({ produk: [], belanja: [], kendaraan: [], catatan_kendaraan: [], barang: [], opname: [] })
+export const dataKosong = (): Data => ({ produk: [], belanja: [], kendaraan: [], catatan_kendaraan: [], barang: [], opname: [], pilihan: [] })
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
@@ -113,7 +128,12 @@ function tanggalSah(nilai: unknown): string | null {
 const rapikanHasil = (nilai: unknown): HasilOpname[] =>
   (Array.isArray(nilai) ? nilai : []).flatMap((h) =>
     h && typeof h.nama === 'string' && Number.isFinite(h.tercatat) && Number.isFinite(h.fisik)
-      ? { produk_id: String(h.produk_id ?? ''), nama: h.nama, satuan: String(h.satuan ?? ''), tercatat: h.tercatat, fisik: h.fisik, beli_hari_itu: Number(h.beli_hari_itu) || 0 }
+      ? {
+          produk_id: String(h.produk_id ?? ''), nama: h.nama, satuan: String(h.satuan ?? ''),
+          tercatat: h.tercatat, fisik: h.fisik, beli_hari_itu: Number(h.beli_hari_itu) || 0,
+          koreksi: Number(h.koreksi) || 0, dasar: typeof h.dasar === 'string' ? h.dasar : null,
+          ...(h.batal === true && { batal: true }),
+        }
       : [],
   )
 
@@ -130,7 +150,9 @@ export function rapikan<T extends Tabel>(tabel: T, mentah: unknown): Baris<T> | 
   const hasil: Record<string, unknown> = { id: m.id, dibuat, foto }
   for (const [kolom, jenis] of Object.entries(KOLOM[tabel]) as [string, Jenis][]) {
     const nilai = m[kolom]
-    if (jenis === 'hasil') {
+    if (jenis === 'ya') {
+      hasil[kolom] = nilai === true
+    } else if (jenis === 'hasil') {
       hasil[kolom] = rapikanHasil(nilai)
     } else if (jenis.startsWith('teks')) {
       hasil[kolom] = typeof nilai === 'string' ? nilai : jenis === 'teks' ? '' : null
@@ -142,7 +164,7 @@ export function rapikan<T extends Tabel>(tabel: T, mentah: unknown): Baris<T> | 
       hasil[kolom] = Number.isFinite(angka) ? angka : jenis === 'angka' ? 0 : null
     }
   }
-  for (const acuan of ['produk_id', 'kendaraan_id']) {
+  for (const acuan of ['produk_id', 'kendaraan_id', 'hitung_id']) {
     if (acuan in hasil && !UUID.test(String(hasil[acuan]))) {
       if (acuan === 'kendaraan_id') return null
       hasil[acuan] = null

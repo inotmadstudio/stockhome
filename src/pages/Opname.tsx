@@ -2,8 +2,9 @@ import { ArrowLeft, Check } from 'lucide-react'
 import { useState } from 'react'
 import { JARAK_OPNAME, angka, hariIni, tanggal } from '../data/hitung'
 import type { HasilOpname, Opname } from '../data/model'
-import { type Draf, aksiOpname, bacaDraf, buangDraf, hasilOpname, selisih, simpanDraf } from '../data/opname'
+import { type Draf, aksiOpname, aksiPilih, bentrokOpname, bacaDraf, buangDraf, hasilOpname, hitung, selisih, simpanDraf } from '../data/opname'
 import { gudang, useGudang } from '../data/pakai'
+import { sesiTersimpan } from '../data/supabase'
 import { Kosong } from '../ui/bagian'
 import { FotoBaris } from '../ui/Foto'
 import { InputAngka, unik } from '../ui/Formulir'
@@ -16,6 +17,11 @@ function Selisih({ h }: { h: HasilOpname }) {
   if (!n) return <span className="selisih">Sesuai</span>
   return <span className={`selisih ${n < 0 ? 'kurang' : 'lebih'}`}>{n < 0 ? 'Kurang' : 'Lebih'} {angka(Math.abs(n))} {h.satuan}</span>
 }
+
+/** Siapa dan kapan, misalnya "ani, 1 Jan 2027 10.05". */
+const oleh = (o: Opname) =>
+  [o.oleh.split('@')[0], `${tanggal(o.tanggal)} ${new Date(o.dibuat).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`]
+    .filter(Boolean).join(', ')
 
 export function HalamanOpname() {
   const { data } = useGudang()
@@ -30,13 +36,14 @@ export function HalamanOpname() {
     simpanDraf(d)
   }
   const produk = [...data.produk].sort((a, b) => a.nama.localeCompare(b.nama, 'id'))
-  const hasil = hasilOpname(produk, draf, data.belanja, hariIni())
+  const hasil = hasilOpname(produk, draf)
   const kebutuhan = useKebiasaan().filter((k) => k.sumber === 'opname')
   const beda = hasil.filter((h) => selisih(h) !== 0)
+  const bentrok = bentrokOpname(produk, data.opname)
   const riwayat = [...data.opname].sort((a, b) => b.tanggal.localeCompare(a.tanggal) || b.dibuat.localeCompare(a.dibuat))
 
   const simpan = () => {
-    const balik = gudang.lakukan(aksiOpname(produk, draf, data.belanja, hariIni()))
+    const balik = gudang.lakukan(aksiOpname(produk, draf, hariIni(), sesiTersimpan()?.user.email))
     setDraf({})
     buangDraf()
     setPeriksa(false)
@@ -51,6 +58,22 @@ export function HalamanOpname() {
         <h1>Stock opname</h1>
         <p className="redup">Hitung barang yang benar-benar ada di rumah. Hitungan tersimpan di perangkat ini, jadi bisa dilanjutkan nanti.</p>
       </div>
+      {bentrok.map((b) => (
+        <section key={b.produk.id} className="peringatan kuning bentrok">
+          <b>{b.produk.nama} dihitung berbeda</b>
+          <p>Pilih jumlah yang benar. Stok akan mengikuti pilihan ini.</p>
+          <div className="tombol-tombol">
+            {b.pilihan.map(({ opname: o, hasil: h }) => (
+              <button
+                key={o.id} className="tombol"
+                onClick={() => kabari(`Stok ${b.produk.nama} memakai hitungan ${angka(h.fisik)} ${h.satuan}`.trim(), gudang.lakukan(aksiPilih(b, o.id)))}
+              >
+                <span>{angka(h.fisik)} {h.satuan}<small>{oleh(o)}</small></span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ))}
       {!produk.length && <Kosong judul="Belum ada stok untuk dihitung">Tambahkan stok lebih dulu di halaman Stok di rumah.</Kosong>}
       {unik(...produk.map((p) => p.kategori || 'Lainnya')).map((k) => (
         <section key={k} className="kolom">
@@ -63,23 +86,23 @@ export function HalamanOpname() {
                   <FotoBaris foto={p.foto} nama={p.nama} tambah={(id) => gudang.lakukan([{ tabel: 'produk', simpan: { ...p, foto: [id] } }])} />
                   <span className="isi">
                     <b>{p.nama}</b>
-                    <small>Tercatat {angka(p.stok)} {p.satuan}</small>
+                    <small>Tercatat {angka(h?.tercatat ?? p.stok)} {p.satuan}</small>
                     {h && <Selisih h={h} />}
                   </span>
                   <span className="hitung">
                     <label>
                       <span className="tersembunyi">Jumlah fisik {p.nama}</span>
                       <InputAngka
-                        key={isiUlang} tipe="angka" nilai={draf[p.id] ?? null}
+                        key={isiUlang} tipe="angka" nilai={draf[p.id]?.fisik ?? null}
                         ubah={(n) => {
                           const { [p.id]: _, ...sisa } = draf
-                          ubah(n === null ? sisa : { ...sisa, [p.id]: n })
+                          ubah(n === null ? sisa : { ...sisa, [p.id]: hitung(p, n, data.belanja, hariIni()) })
                         }}
                       />
                     </label>
                     <button
                       className="tombol lembut" aria-label={`${p.nama} sesuai catatan`}
-                      onClick={() => { ubah({ ...draf, [p.id]: p.stok }); setIsiUlang(isiUlang + 1) }}
+                      onClick={() => { ubah({ ...draf, [p.id]: hitung(p, p.stok, data.belanja, hariIni()) }); setIsiUlang(isiUlang + 1) }}
                     >
                       <Check aria-hidden />
                     </button>
@@ -120,8 +143,8 @@ export function HalamanOpname() {
             {riwayat.map((o) => (
               <li key={o.id}>
                 <button className="baris" onClick={() => setLihat(o)}>
-                  <span className="isi"><b>{tanggal(o.tanggal)}</b><small>{o.hasil.length} barang dihitung</small></span>
-                  <span className="nilai">{o.hasil.filter((h) => selisih(h)).length} selisih</span>
+                  <span className="isi"><b>{tanggal(o.tanggal)}</b><small>{o.hasil.length} barang dihitung{o.oleh && ` oleh ${o.oleh.split('@')[0]}`}</small></span>
+                  <span className="nilai">{o.hasil.filter((h) => !h.batal && selisih(h)).length} selisih</span>
                 </button>
               </li>
             ))}
@@ -168,7 +191,7 @@ const DaftarHasil = ({ hasil }: { hasil: HasilOpname[] }) => (
     {hasil.map((h) => (
       <li key={h.produk_id + h.nama} className="baris">
         <span className="isi"><b>{h.nama}</b><small>Tercatat {angka(h.tercatat)}, dihitung {angka(h.fisik)} {h.satuan}</small></span>
-        <Selisih h={h} />
+        {h.batal ? <span className="redup">Tidak dipakai</span> : <Selisih h={h} />}
       </li>
     ))}
   </ul>

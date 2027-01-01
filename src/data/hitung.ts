@@ -37,7 +37,6 @@ export const selisihHari = (dari: string, ke: string) =>
 
 const kunciNama = (nama: string) => nama.trim().toLowerCase()
 
-export const menipis = (p: Produk) => p.stok_min > 0 && p.stok <= p.stok_min
 
 export const jumlahkan = <T,>(daftar: T[], nilai: (x: T) => number) => daftar.reduce((a, x) => a + nilai(x), 0)
 /** Barang yang harganya belum diisi; Rp0 dianggap sudah diisi. */
@@ -50,12 +49,6 @@ export const produkUntuk = (produk: Produk[], b: { produk_id: string | null; nam
 
 /** Gambar milik stok dipakai bersama oleh semua belanjaan barang itu. */
 export const fotoBelanja = (b: Belanja, p: Produk | undefined) => (p?.foto.length ? p.foto : b.foto)
-
-/** Barang menipis yang belum ada di daftar belanja. */
-export function perluDibeli(produk: Produk[], belanja: Belanja[]): Produk[] {
-  const sudah = new Set(belanja.filter((b) => !b.dibeli_pada).map((b) => b.produk_id))
-  return produk.filter((p) => menipis(p) && !sudah.has(p.id))
-}
 
 export type Pengingat = { kendaraan: Kendaraan; judul: string; ket: string; lewat: boolean; urut: number }
 
@@ -122,12 +115,18 @@ export type Kebiasaan = {
   harga: number | null
   /** Gambar terakhir, untuk barang yang tidak dicatat sebagai stok. */
   foto: string[]
-  /** `opname`: pemakaian nyata. `belanja`: rata-rata pembelian, selama opname belum cukup. */
-  sumber: 'opname' | 'belanja'
+  /** `opname`: pemakaian nyata. `belanja`: rata-rata pembelian, selama opname belum cukup. `belum`: tanpa riwayat. */
+  sumber: 'opname' | 'belanja' | 'belum'
   /** Perkiraan kebutuhan per bulan. */
   perBulan: number
   /** Yang sudah tersedia: sisa stok (opname) atau pembelian bulan ini (belanja). */
   sudahAda: number
+  /** Stok sekarang. */
+  stok: number
+  /** Cadangan yang sebaiknya selalu ada. Nol untuk barang yang tidak dicatat sebagai stok. */
+  aman: number
+  /** Stok sudah menyentuh stok aman. */
+  menipis: boolean
   /** Jumlah yang masih perlu dibeli; nol bila kebutuhan sudah terpenuhi. */
   saran: number
 }
@@ -136,6 +135,8 @@ const BULAN_RIWAYAT = 3
 /** Jarak dua opname yang lebih pendek terlalu kasar untuk dijadikan angka bulanan. */
 export const JARAK_OPNAME = 14
 const HARI_SEBULAN = 30
+/** Stok aman otomatis cukup untuk sekitar seminggu. */
+const BAGIAN_AMAN = 1 / 4
 
 /** Awal data yang dipakai untuk memperkirakan kebutuhan. Riwayat sebelum ini boleh dihapus. */
 export const awalRiwayat = (bulan: string) => geserBulan(bulan, -BULAN_RIWAYAT) + '-01'
@@ -151,7 +152,7 @@ const pembulat = (angka: number[]) => {
  * Null bila opname belum cukup, atau hasilnya minus karena ada pembelian yang tidak dicatat.
  */
 function pemakaian(p: Produk, belanja: Belanja[], opname: Opname[]): number | null {
-  const hitungan = opname.flatMap((o) => o.hasil.filter((h) => h.produk_id === p.id).map((h) => ({ ...h, tanggal: o.tanggal })))
+  const hitungan = opname.flatMap((o) => o.hasil.filter((h) => h.produk_id === p.id && !h.batal).map((h) => ({ ...h, tanggal: o.tanggal })))
   if (hitungan.length < 2) return null
   const [awal, akhir] = [hitungan[0], hitungan[hitungan.length - 1]]
   const hari = selisihHari(awal.tanggal, akhir.tanggal)
@@ -166,7 +167,7 @@ function pemakaian(p: Produk, belanja: Belanja[], opname: Opname[]): number | nu
 }
 
 /**
- * Perkiraan kebutuhan bulanan tiap barang, hanya dari data paling lama tiga bulan sebelum `bulan`.
+ * Perkiraan kebutuhan bulanan dan saran beli tiap barang: kebutuhan + stok aman - stok sekarang, hanya dari data paling lama tiga bulan sebelum `bulan`.
  * Untuk rata-rata pembelian, bulan kosong setelah pembelian pertama ikut dihitung, supaya barang
  * yang dibeli dua bulan sekali tidak disarankan penuh setiap bulan.
  */
@@ -197,24 +198,39 @@ export function kebiasaan({ belanja: semuaBelanja, produk, opname: semuaOpname }
       foto: p ? [] : (isi.find((b) => b.foto.length)?.foto ?? []),
     }
     const nyata = p ? pemakaian(p, belanja, opname) : null
+    let perBulan = 0
+    let sudahAda = 0
+    let sumber: Kebiasaan['sumber'] = 'belum'
     if (p && nyata !== null) {
-      const sisa = pembulat([p.stok, nyata])(nyata - p.stok)
-      hasil.push({ ...dasar, satuan: p.satuan, sumber: 'opname', perBulan: nyata, sudahAda: p.stok, saran: Math.max(0, sisa) })
-      continue
+      sumber = 'opname'
+      perBulan = nyata
+      sudahAda = p.stok
+    } else if (terbaru) {
+      // Jumlah dengan satuan berbeda tidak bisa dijumlahkan, jadi hanya satuan terakhir yang dipakai.
+      const sejenis = isi.filter((b) => kunciNama(b.satuan) === kunciNama(terbaru.satuan))
+      const lampau = sejenis.filter((b) => b.dibeli_pada!.slice(0, 7) < bulan)
+      if (lampau.length) {
+        const pertama = lampau[lampau.length - 1].dibeli_pada!.slice(0, 7)
+        let banyakBulan = 1
+        while (geserBulan(bulan, -banyakBulan) > pertama) banyakBulan++
+        sumber = 'belanja'
+        perBulan = pembulat(sejenis.map((b) => b.jumlah))(jumlahkan(lampau, (b) => b.jumlah) / banyakBulan)
+        sudahAda = jumlahkan(dibeliBulan(sejenis, bulan), (b) => b.jumlah)
+      }
     }
+    if (!p && sumber === 'belum') continue
 
-    // Jumlah dengan satuan berbeda tidak bisa dijumlahkan, jadi hanya satuan terakhir yang dipakai.
-    const sejenis = isi.filter((b) => kunciNama(b.satuan) === kunciNama(terbaru!.satuan))
-    const lampau = sejenis.filter((b) => b.dibeli_pada!.slice(0, 7) < bulan)
-    if (!lampau.length) continue
-    const pertama = lampau[lampau.length - 1].dibeli_pada!.slice(0, 7)
-    let banyakBulan = 1
-    while (geserBulan(bulan, -banyakBulan) > pertama) banyakBulan++
-    const bulatkan = pembulat(sejenis.map((b) => b.jumlah))
-    const perBulan = bulatkan(jumlahkan(lampau, (b) => b.jumlah) / banyakBulan)
-    const sudahAda = jumlahkan(dibeliBulan(sejenis, bulan), (b) => b.jumlah)
+    const aman = p ? (p.stok_min ?? pembulat([perBulan, p.stok])(perBulan * BAGIAN_AMAN)) : 0
+    // Stok aman yang sengaja diisi nol berarti tidak perlu diingatkan.
+    const menipis = p !== undefined && p.stok_min !== 0 && p.stok <= aman
+    const bulatkan = pembulat([perBulan, sudahAda, aman, p?.stok ?? 0])
+    let saran: number
+    if (!p || (sumber === 'belanja' && !menipis)) saran = perBulan - sudahAda
+    else if (sumber === 'belum') saran = menipis ? Math.max(1, aman * 2 - p.stok) : 0
+    else saran = perBulan + aman - p.stok
     hasil.push({
-      ...dasar, satuan: terbaru!.satuan, sumber: 'belanja', perBulan, sudahAda, saran: Math.max(0, bulatkan(perBulan - sudahAda)),
+      ...dasar, satuan: (sumber === 'belanja' ? terbaru?.satuan : p?.satuan) ?? '', sumber, perBulan, sudahAda, stok: p?.stok ?? 0, aman, menipis,
+      saran: Math.max(0, bulatkan(saran)),
     })
   }
   return hasil.sort((a, b) => a.nama.localeCompare(b.nama, 'id'))
@@ -223,8 +239,10 @@ export function kebiasaan({ belanja: semuaBelanja, produk, opname: semuaOpname }
 export const kebiasaanUntuk = (daftar: Kebiasaan[], b: { produk_id: string | null; nama: string }) =>
   daftar.find((k) => (b.produk_id !== null && k.produk_id === b.produk_id) || kunciNama(k.nama) === kunciNama(b.nama))
 
-/** Saran yang belum ada di daftar belanja. */
+/** Saran yang belum ada di daftar belanja, yang menipis lebih dulu. */
 export function saranBelanja(daftar: Kebiasaan[], belanja: Belanja[]): Kebiasaan[] {
   const perlu = belanja.filter((b) => !b.dibeli_pada)
-  return daftar.filter((k) => k.saran > 0 && !perlu.some((b) => kebiasaanUntuk([k], b)))
+  return daftar
+    .filter((k) => k.saran > 0 && !perlu.some((b) => kebiasaanUntuk([k], b)))
+    .sort((a, b) => Number(b.menipis) - Number(a.menipis))
 }

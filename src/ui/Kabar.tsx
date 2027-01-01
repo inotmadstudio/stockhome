@@ -1,21 +1,21 @@
 import { useSyncExternalStore } from 'react'
-import type { Aksi } from '../data/gudang'
+import type { Balik } from '../data/gudang'
 import { gudang } from '../data/pakai'
 
-type Isi = { teks: string; balik?: Aksi[] } | null
+type Isi = { teks: string; balik?: Balik } | null
 let kini: Isi = null
 let jeda: ReturnType<typeof setTimeout> | undefined
 const pendengar = new Set<() => void>()
 
 /** Pesan singkat di bawah layar. Isi `balik` untuk menampilkan tombol Urungkan. */
-export function kabari(teks: string, balik?: Aksi[]) {
-  pasang({ teks, balik })
+export function kabari(teks: string, balik?: Balik | null) {
+  pasang({ teks, balik: balik ?? undefined })
 }
 function pasang(isi: Isi) {
   clearTimeout(jeda)
   kini = isi
   pendengar.forEach((f) => f())
-  if (isi) jeda = setTimeout(() => pasang(null), isi.balik ? 7000 : 3500)
+  if (isi) jeda = setTimeout(() => pasang(null), isi.balik || isi.teks.length > 70 ? 7000 : 3500)
 }
 
 export function Kabar() {
@@ -34,7 +34,7 @@ export function Kabar() {
           {isi.balik && (
             <button
               onClick={() => {
-                gudang.lakukan(isi.balik!)
+                gudang.urungkan(isi.balik!)
                 pasang(null)
               }}
             >
@@ -46,3 +46,7 @@ export function Kabar() {
     </div>
   )
 }
+
+export const SUDAH_DICENTANG = (nama: string) => 
+  `${nama} juga sudah dibeli anggota lain. Keduanya dicatat. Bila ternyata sama, hilangkan satu centangnya.`
+gudang.saatGanda = (nama) => kabari(SUDAH_DICENTANG(nama))

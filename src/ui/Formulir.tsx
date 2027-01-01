@@ -1,16 +1,21 @@
+import { Check } from 'lucide-react'
 import { type FormEvent, type ReactNode, useId, useState } from 'react'
+import { gudang, useGudang } from '../data/pakai'
+import { type Menu, isiMenu, tambahPilihan } from '../data/pilihan'
 import { InputFoto } from './Foto'
 
 type Nilai = string | number | boolean | string[] | null
 export type Kolom<V> = {
   kunci: keyof V & string
   label: string | ((v: V) => string)
-  tipe?: 'teks' | 'angka' | 'rupiah' | 'bulat' | 'tahun' | 'tanggal' | 'pilih' | 'panjang' | 'centang' | 'foto'
+  tipe?: 'teks' | 'email' | 'angka' | 'rupiah' | 'bulat' | 'tahun' | 'tanggal' | 'pilih' | 'panjang' | 'centang' | 'foto'
   opsi?: readonly (string | { nilai: string; teks: string })[]
-  saran?: string[]
+  /** Menu yang isinya bisa diubah pengguna. `tetap` selalu ada di urutan pertama. */
+  menu?: Menu
+  tetap?: readonly { nilai: string; teks: string }[]
   wajib?: boolean
   separuh?: boolean
-  bantu?: string
+  bantu?: string | ((v: V) => string)
   tampil?: (v: V) => boolean
 }
 
@@ -56,6 +61,61 @@ export function InputAngka({
   )
 }
 
+const BARU = '\u0000baru'
+
+/** Menu pilihan dengan jalan pintas untuk menambah isinya tanpa meninggalkan formulir. */
+function PilihMenu({
+  menu, tetap = [], nilai, ubah, ...sisa
+}: {
+  menu: Menu
+  tetap?: readonly { nilai: string; teks: string }[]
+  nilai: string
+  ubah: (n: string) => void
+  id: string
+  required?: boolean
+}) {
+  const { data } = useGudang()
+  const [tulis, setTulis] = useState<string | null>(null)
+  const isi = isiMenu(data, menu)
+  const simpan = () => {
+    const n = tulis?.trim()
+    if (n) {
+      const cocok = (x: string) => x.toLowerCase() === n.toLowerCase()
+      const ada = tetap.find((t) => cocok(t.teks))?.nilai ?? isi.find(cocok)
+      if (!ada) gudang.lakukan(tambahPilihan(data, menu, n))
+      ubah(ada ?? n)
+    }
+    setTulis(null)
+  }
+  if (tulis !== null)
+    return (
+      <span className="pilihan-baru">
+        <input
+          id={sisa.id} type="text" autoFocus autoComplete="off" placeholder="Pilihan baru" value={tulis}
+          onChange={(e) => setTulis(e.target.value)}
+          onBlur={simpan}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return
+            e.preventDefault()
+            simpan()
+          }}
+        />
+        <button type="button" className="tombol lembut" aria-label="Simpan pilihan baru" onClick={simpan}><Check aria-hidden /></button>
+      </span>
+    )
+  const dikenal = tetap.some((t) => t.nilai === nilai) || isi.includes(nilai)
+  return (
+    <select {...sisa} value={nilai} onChange={(e) => (e.target.value === BARU ? setTulis('') : ubah(e.target.value))}>
+      {!tetap.length && <option value="">Belum dipilih</option>}
+      {tetap.map((t) => <option key={t.nilai} value={t.nilai}>{t.teks}</option>)}
+      {/* Nilai yang sudah dihapus dari menu tetap tampil untuk data yang memakainya. */}
+      {nilai && !dikenal && <option value={nilai}>{nilai}</option>}
+      {isi.map((n) => <option key={n} value={n}>{n}</option>)}
+      <option value={BARU}>+ Tambah pilihan baru</option>
+    </select>
+  )
+}
+
 export function Formulir<V extends object>({
   awal, kolom, simpan, hapus, tombol = 'Simpan', ubahan, anak,
 }: {
@@ -92,7 +152,8 @@ export function Formulir<V extends object>({
           const id = `${dasar}-${k.kunci}`
           const nilai = v[k.kunci] as Nilai
           const label = typeof k.label === 'string' ? k.label : k.label(v)
-          const umum = { id, required: k.wajib, 'aria-describedby': k.bantu ? id + '-b' : undefined }
+          const bantu = typeof k.bantu === 'function' ? k.bantu(v) : k.bantu
+          const umum = { id, required: k.wajib, 'aria-describedby': bantu ? id + '-b' : undefined }
           if (k.tipe === 'centang')
             return (
               <label key={k.kunci} className="centang">
@@ -113,7 +174,9 @@ export function Formulir<V extends object>({
           return (
             <div key={k.kunci} className={k.separuh ? 'kolom separuh' : 'kolom'}>
               <label htmlFor={id}>{label}</label>
-              {k.tipe === 'pilih' ? (
+              {k.menu ? (
+                <PilihMenu {...umum} menu={k.menu} tetap={k.tetap} nilai={String(nilai ?? '')} ubah={(n) => set(k.kunci, n)} />
+              ) : k.tipe === 'pilih' ? (
                 <select {...umum} value={String(nilai ?? '')} onChange={(e) => set(k.kunci, e.target.value)}>
                   {k.opsi!.map((o) => {
                     const { nilai: n, teks } = typeof o === 'string' ? { nilai: o, teks: o } : o
@@ -127,22 +190,16 @@ export function Formulir<V extends object>({
               ) : k.tipe === 'angka' || k.tipe === 'rupiah' || k.tipe === 'bulat' || k.tipe === 'tahun' ? (
                 <InputAngka {...umum} tipe={k.tipe} nilai={nilai as number | null} ubah={(n) => set(k.kunci, n)} />
               ) : (
-                <>
-                  <input
-                    {...umum}
-                    type="text"
-                    autoComplete="off"
-                    pattern={k.wajib ? '.*\\S.*' : undefined}
-                    list={k.saran?.length ? id + '-s' : undefined}
-                    value={String(nilai ?? '')}
-                    onChange={(e) => set(k.kunci, e.target.value)}
-                  />
-                  {k.saran?.length ? (
-                    <datalist id={id + '-s'}>{k.saran.map((s) => <option key={s} value={s} />)}</datalist>
-                  ) : null}
-                </>
+                <input
+                  {...umum}
+                  type={k.tipe === 'email' ? 'email' : 'text'}
+                  autoComplete="off"
+                  pattern={k.wajib ? '.*\\S.*' : undefined}
+                  value={String(nilai ?? '')}
+                  onChange={(e) => set(k.kunci, e.target.value)}
+                />
               )}
-              {k.bantu && <small id={id + '-b'}>{k.bantu}</small>}
+              {bantu && <small id={id + '-b'}>{bantu}</small>}
             </div>
           )
         })}
