@@ -7,13 +7,15 @@ Aplikasi web untuk mencatat belanja bulanan, stok di rumah, kendaraan, dan baran
 - **Belanja:** daftar belanja, harga, total per bulan, dan stok dengan batas minimal. Barang yang ditandai sudah dibeli menambah stok. Jumlah beli disarankan dari rata-rata pembelian sampai tiga bulan terakhir.
 - **Kendaraan:** catatan servis, BBM, dan pajak, dengan pengingat 30 hari atau 500 km sebelum jatuh tempo.
 - **Barang rumah:** lokasi, harga beli, perkiraan harga jual, dan selisihnya setelah terjual.
+- **Stock opname:** hitung stok fisik, lihat selisihnya, sesuaikan stok, dan simpan riwayatnya.
+- **Gambar:** tampil di daftar belanja supaya produk mudah dicocokkan di toko. Sampai empat gambar untuk tiap stok, barang rumah, dan kendaraan. Gambar dikecilkan di HP, lokasi GPS-nya dibuang, dan disimpan di tempat privat.
 - **Pengaturan:** unduh Excel, unduh dan pulihkan cadangan, serta hapus data lama sekaligus.
 
 Rencana dan pekerjaan dicatat di [Issues](../../issues).
 
 ## Menyiapkan Supabase
 
-1. Buka **SQL Editor**, tempel isi [`supabase/skema.sql`](supabase/skema.sql), lalu tekan **Run**. Skrip ini membuat tabel dan aturan agar setiap akun hanya melihat datanya sendiri.
+1. Buka **SQL Editor**, tempel isi [`supabase/skema.sql`](supabase/skema.sql), lalu tekan **Run**. Skrip ini membuat tabel, tempat foto, dan aturan agar setiap akun hanya melihat miliknya sendiri. Jalankan lagi setiap kali berkas ini berubah; data yang ada tetap aman.
 2. Buka **Authentication > URL Configuration**, lalu isi **Site URL** dengan alamat aplikasi. Tautan konfirmasi email dan atur ulang kata sandi memakai alamat ini.
 3. Buka aplikasi dan buat akun. Setelah semua akun keluarga dibuat, pendaftaran baru bisa ditutup di **Authentication > Sign In / Providers**.
 
@@ -37,6 +39,7 @@ Setiap perubahan di `main` diuji lalu diterbitkan ke GitHub Pages.
 ## Susunan kode
 
 - `src/data/gudang.ts` menyimpan data di perangkat dan menyamakannya dengan database. Bila dua perangkat mengubah baris yang sama, yang terakhir terkirim yang dipakai.
+- `src/data/foto.ts` melakukan hal yang sama untuk foto. Foto yang tidak dipakai lagi dihapus dari server setelah 10 menit.
 - `src/data/supabase.ts` adalah satu-satunya penghubung data ke Supabase.
 - `src/data/hitung.ts` berisi semua perhitungan dan pengingat.
 - `src/pages/` berisi halaman, `src/ui/` berisi bagian tampilan yang dipakai bersama.

@@ -1,10 +1,11 @@
 import { type FormEvent, type ReactNode, useId, useState } from 'react'
+import { InputFoto } from './Foto'
 
-type Nilai = string | number | boolean | null
+type Nilai = string | number | boolean | string[] | null
 export type Kolom<V> = {
   kunci: keyof V & string
   label: string | ((v: V) => string)
-  tipe?: 'teks' | 'angka' | 'rupiah' | 'bulat' | 'tahun' | 'tanggal' | 'pilih' | 'panjang' | 'centang'
+  tipe?: 'teks' | 'angka' | 'rupiah' | 'bulat' | 'tahun' | 'tanggal' | 'pilih' | 'panjang' | 'centang' | 'foto'
   opsi?: readonly (string | { nilai: string; teks: string })[]
   saran?: string[]
   wajib?: boolean
@@ -68,6 +69,7 @@ export function Formulir<V extends object>({
   anak?: (v: V) => ReactNode
 }) {
   const [v, setV] = useState(awal)
+  const [sibuk, setSibuk] = useState(false)
   const dasar = useId()
   const set = (kunci: keyof V, nilai: Nilai) =>
     setV((lama) => {
@@ -97,6 +99,16 @@ export function Formulir<V extends object>({
                 <input type="checkbox" checked={Boolean(nilai)} onChange={(e) => set(k.kunci, e.target.checked)} />
                 {label}
               </label>
+            )
+          if (k.tipe === 'foto')
+            return (
+              <div key={k.kunci} className="kolom" role="group" aria-label={label}>
+                <span className="label">{label}</span>
+                <InputFoto
+                  nilai={nilai as string[]} sibuk={sibuk} setSibuk={setSibuk}
+                  ubah={(f) => setV((lama) => ({ ...lama, [k.kunci]: f(lama[k.kunci] as string[]) }))}
+                />
+              </div>
             )
           return (
             <div key={k.kunci} className={k.separuh ? 'kolom separuh' : 'kolom'}>
@@ -137,7 +149,7 @@ export function Formulir<V extends object>({
       {anak?.(v)}
       <div className="aksi-form">
         {hapus && <button type="button" className="tombol bahaya" onClick={hapus}>Hapus</button>}
-        <button type="submit" className="tombol utama">{tombol}</button>
+        <button type="submit" className="tombol utama" disabled={sibuk}>{tombol}</button>
       </div>
     </form>
   )

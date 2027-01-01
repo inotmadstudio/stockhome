@@ -1,14 +1,15 @@
 import type { Session } from '@supabase/supabase-js'
 import { Motorbike, CloudOff, House, Settings, ShoppingBasket, Sofa } from 'lucide-react'
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { gudang, useGudang } from './data/pakai'
-import { awanSupabase, sesiTersimpan, supabase } from './data/supabase'
+import { gudang, rakFoto, useGudang, useRakFoto } from './data/pakai'
+import { awanFotoSupabase, awanSupabase, sesiTersimpan, supabase } from './data/supabase'
 import logo from './logo.png'
 import { HalamanBarang } from './pages/Barang'
 import { Beranda } from './pages/Beranda'
 import { HalamanBelanja } from './pages/Belanja'
 import { DetailKendaraan, HalamanKendaraan } from './pages/Kendaraan'
 import { Masuk, SandiBaru } from './pages/Masuk'
+import { HalamanOpname } from './pages/Opname'
 import { Pengaturan } from './pages/Pengaturan'
 import { Kabar } from './ui/Kabar'
 
@@ -35,14 +36,21 @@ export function App() {
   useEffect(() => {
     if (!supabase) return
     const klien = supabase
+    const masuk = (id: string) => {
+      rakFoto.masuk(id, awanFotoSupabase(klien))
+      void gudang.masuk(id, awanSupabase(klien))
+    }
     const awal = sesiTersimpan()
-    if (awal) void gudang.masuk(awal.user.id, awanSupabase(klien))
+    if (awal) masuk(awal.user.id)
     const { data } = klien.auth.onAuthStateChange((kejadian, s) => {
       if (kejadian === 'PASSWORD_RECOVERY') setGantiSandi(true)
       // Supabase melarang memanggil fungsinya langsung di sini, jadi ditunda sesaat.
       setTimeout(() => {
-        if (s) void gudang.masuk(s.user.id, awanSupabase(klien))
-        else if (kejadian === 'SIGNED_OUT') gudang.keluar()
+        if (s) masuk(s.user.id)
+        else if (kejadian === 'SIGNED_OUT') {
+          gudang.keluar()
+          void rakFoto.keluar()
+        }
         // Token belum bisa diperbarui karena tidak ada internet: tetap pakai sesi yang tersimpan.
         else if (sesiTersimpan()) return
         setSesi(s)
@@ -71,6 +79,7 @@ function Kerangka({ email }: { email?: string }) {
   const alamat = useAlamat()
   const [bagian, id] = alamat.split('/')
   const g = useGudang()
+  const foto = useRakFoto()
 
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -82,7 +91,7 @@ function Kerangka({ email }: { email?: string }) {
     <div className="kerangka">
       <header className="atas">
         <a href="#/" className="logo"><img src={logo} alt="StockHome" /></a>
-        {g.status === 'tertunda' && (
+        {(g.status === 'tertunda' || foto.gagal) && (
           <span className="tertunda" title="Perubahan aman di perangkat ini dan dikirim saat tersambung">
             <CloudOff aria-hidden /> Belum terkirim
           </span>
@@ -105,7 +114,8 @@ function Kerangka({ email }: { email?: string }) {
             Perangkat ini menolak menyimpan data. Kosongkan ruang penyimpanan atau keluar dari mode penyamaran, lalu unduh cadangan di Pengaturan.
           </p>
         )}
-        {bagian === 'belanja' ? <HalamanBelanja awalStok={id === 'stok'} key={id} />
+        {bagian === 'belanja' && id === 'opname' ? <HalamanOpname />
+          : bagian === 'belanja' ? <HalamanBelanja awalStok={id === 'stok'} key={id} />
           : bagian === 'kendaraan' ? (id ? <DetailKendaraan id={id} key={id} /> : <HalamanKendaraan />)
           : bagian === 'barang' ? <HalamanBarang />
           : bagian === 'pengaturan' ? <Pengaturan email={email} />

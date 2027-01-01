@@ -1,5 +1,6 @@
 import { type Session, type SupabaseClient, createClient } from '@supabase/supabase-js'
 import { SUPABASE_KEY, SUPABASE_URL } from '../config'
+import type { AwanFoto } from './foto'
 import type { Awan } from './gudang'
 
 export const pakaiAwan = Boolean(SUPABASE_URL && SUPABASE_KEY)
@@ -50,6 +51,27 @@ export function awanSupabase(klien: SupabaseClient): Awan {
         const { error } = await klien.from(tabel).delete().in('id', id.slice(i, i + KELOMPOK))
         if (error) throw error
       }
+    },
+  }
+}
+
+/** Foto ada di bucket privat; aturan di skema.sql membatasi tiap akun ke foldernya sendiri. */
+export function awanFotoSupabase(klien: SupabaseClient): AwanFoto {
+  const bucket = klien.storage.from('foto')
+  return {
+    async unggah(alamat, blob) {
+      // upsert, karena kiriman yang putus di tengah akan diulang dengan alamat yang sama.
+      const { error } = await bucket.upload(alamat, blob, { contentType: 'image/jpeg', upsert: true })
+      if (error) throw error
+    },
+    async unduh(alamat) {
+      const { data, error } = await bucket.download(alamat)
+      if (error) throw error
+      return data
+    },
+    async hapus(alamat) {
+      const { error } = await bucket.remove(alamat)
+      if (error) throw error
     },
   }
 }

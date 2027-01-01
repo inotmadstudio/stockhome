@@ -5,6 +5,7 @@ import { angka, biayaTahun, hariIni, pengingat, rupiah, tambahTahun, tanggal } f
 import { type Catatan, type Kendaraan, baru } from '../data/model'
 import { gudang, useGudang } from '../data/pakai'
 import { Kosong } from '../ui/bagian'
+import { Foto } from '../ui/Foto'
 import { Formulir, type Kolom } from '../ui/Formulir'
 import { kabari } from '../ui/Kabar'
 import { Lembar } from '../ui/Lembar'
@@ -43,7 +44,7 @@ export function HalamanKendaraan() {
             <li key={k.id}>
               <a href={`#/kendaraan/${k.id}`} className="kartu">
                 <span className="judul-kartu">
-                  <Ikon aria-hidden />
+                  {k.foto.length ? <Foto id={k.foto[0]} alt="" /> : <Ikon aria-hidden />}
                   <span><b>{k.nama}</b><small>{[k.plat, k.tahun].filter(Boolean).join(' · ') || k.jenis}</small></span>
                 </span>
                 {ingat.map((p) => <mark key={p.judul + p.ket} className={p.lewat ? 'merah' : undefined}>{p.judul}: {p.ket}</mark>)}
@@ -143,6 +144,7 @@ function FormKendaraan({ k, tutup }: { k: Kendaraan | null; tutup: () => void })
     { kunci: 'stnk_berikutnya', label: 'Jatuh tempo STNK 5 tahunan', tipe: 'tanggal' },
     { kunci: 'servis_berikutnya', label: 'Tanggal servis lagi', tipe: 'tanggal', separuh: true },
     { kunci: 'servis_km', label: 'Atau di kilometer', tipe: 'bulat', separuh: true },
+    { kunci: 'foto', label: 'Gambar kendaraan', tipe: 'foto' },
   ]
   return (
     <Lembar judul={k ? 'Ubah kendaraan' : 'Tambah kendaraan'} tutup={tutup}>

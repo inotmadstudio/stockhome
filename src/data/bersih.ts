@@ -36,5 +36,9 @@ export function dataLama(data: Data, kini: string): Kelompok[] {
         .filter((c) => c.tanggal < duaTahun)
         .map((c): Aksi => ({ tabel: 'catatan_kendaraan', hapus: c.id })),
     },
+    {
+      kunci: 'opname', judul: 'Riwayat stock opname lama', ket: 'Lebih dari 2 tahun lalu',
+      aksi: data.opname.filter((o) => o.tanggal < duaTahun).map((o): Aksi => ({ tabel: 'opname', hapus: o.id })),
+    },
   ].filter((k) => k.aksi.length)
 }

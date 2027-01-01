@@ -35,11 +35,21 @@ export function tambahTahun(iso: string, n: number): string {
 export const selisihHari = (dari: string, ke: string) =>
   Math.round((Date.parse(ke + 'T00:00:00Z') - Date.parse(dari + 'T00:00:00Z')) / 86_400_000)
 
+const kunciNama = (nama: string) => nama.trim().toLowerCase()
+
 export const menipis = (p: Produk) => p.stok_min > 0 && p.stok <= p.stok_min
 
 export const jumlahkan = <T,>(daftar: T[], nilai: (x: T) => number) => daftar.reduce((a, x) => a + nilai(x), 0)
+/** Barang yang harganya belum diisi; Rp0 dianggap sudah diisi. */
+export const tanpaHarga = (daftar: Belanja[]) => daftar.filter((b) => b.harga === null).length
 export const totalBelanja = (daftar: Belanja[]) => jumlahkan(daftar, (b) => b.jumlah * (b.harga ?? 0))
 export const dibeliBulan = (daftar: Belanja[], bulan: string) => daftar.filter((b) => b.dibeli_pada?.startsWith(bulan))
+
+export const produkUntuk = (produk: Produk[], b: { produk_id: string | null; nama: string }) =>
+  produk.find((p) => p.id === b.produk_id) ?? produk.find((p) => kunciNama(p.nama) === kunciNama(b.nama))
+
+/** Gambar milik stok dipakai bersama oleh semua belanjaan barang itu. */
+export const fotoBelanja = (b: Belanja, p: Produk | undefined) => (p?.foto.length ? p.foto : b.foto)
 
 /** Barang menipis yang belum ada di daftar belanja. */
 export function perluDibeli(produk: Produk[], belanja: Belanja[]): Produk[] {
@@ -110,6 +120,8 @@ export type Kebiasaan = {
   produk_id: string | null
   satuan: string
   harga: number | null
+  /** Gambar terakhir, untuk barang yang tidak dicatat sebagai stok. */
+  foto: string[]
   /** Rata-rata pembelian per bulan. */
   perBulan: number
   dibeliBulanIni: number
@@ -118,7 +130,6 @@ export type Kebiasaan = {
 }
 
 const BULAN_RIWAYAT = 3
-const kunciNama = (nama: string) => nama.trim().toLowerCase()
 
 /**
  * Kebutuhan bulanan tiap barang dari pembelian sampai tiga bulan sebelum `bulan`.
@@ -161,6 +172,7 @@ export function kebiasaan(belanja: Belanja[], produk: Produk[], bulan: string): 
       produk_id: p?.id ?? null,
       satuan: terbaru.satuan,
       harga: terbaru.harga ?? p?.harga_terakhir ?? null,
+      foto: p ? [] : ([...isi].sort((a, b) => b.dibeli_pada!.localeCompare(a.dibeli_pada!)).find((b) => b.foto.length)?.foto ?? []),
       perBulan,
       dibeliBulanIni,
       saran: Math.max(0, bulatkan(perBulan - dibeliBulanIni)),
