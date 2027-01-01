@@ -4,7 +4,7 @@ Aplikasi web untuk mencatat belanja bulanan, stok di rumah, kendaraan, dan baran
 
 ## Isi aplikasi
 
-- **Belanja:** daftar belanja, harga, total per bulan, dan stok dengan batas minimal. Barang yang ditandai sudah dibeli menambah stok. Jumlah beli disarankan dari rata-rata pembelian sampai tiga bulan terakhir.
+- **Belanja:** daftar belanja, harga, total per bulan, dan stok dengan batas minimal. Barang yang ditandai sudah dibeli menambah stok. Jumlah beli disarankan dari pemakaian nyata menurut stock opname tiga bulan terakhir, atau dari rata-rata pembelian bila opname belum cukup.
 - **Kendaraan:** catatan servis, BBM, dan pajak, dengan pengingat 30 hari atau 500 km sebelum jatuh tempo.
 - **Barang rumah:** lokasi, harga beli, perkiraan harga jual, dan selisihnya setelah terjual.
 - **Stock opname:** hitung stok fisik, lihat selisihnya, sesuaikan stok, dan simpan riwayatnya.

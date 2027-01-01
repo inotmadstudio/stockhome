@@ -56,7 +56,15 @@ export type Barang = Dasar & {
   catatan: string
 }
 
-export type HasilOpname = { produk_id: string; nama: string; satuan: string; tercatat: number; fisik: number }
+export type HasilOpname = {
+  produk_id: string
+  nama: string
+  satuan: string
+  tercatat: number
+  fisik: number
+  /** Pembelian bertanggal sama yang sudah ikut terhitung, supaya tidak dihitung dua kali. */
+  beli_hari_itu: number
+}
 export type Opname = Dasar & { tanggal: string; hasil: HasilOpname[] }
 
 export type Data = {
@@ -105,7 +113,7 @@ function tanggalSah(nilai: unknown): string | null {
 const rapikanHasil = (nilai: unknown): HasilOpname[] =>
   (Array.isArray(nilai) ? nilai : []).flatMap((h) =>
     h && typeof h.nama === 'string' && Number.isFinite(h.tercatat) && Number.isFinite(h.fisik)
-      ? { produk_id: String(h.produk_id ?? ''), nama: h.nama, satuan: String(h.satuan ?? ''), tercatat: h.tercatat, fisik: h.fisik }
+      ? { produk_id: String(h.produk_id ?? ''), nama: h.nama, satuan: String(h.satuan ?? ''), tercatat: h.tercatat, fisik: h.fisik, beli_hari_itu: Number(h.beli_hari_itu) || 0 }
       : [],
   )
 

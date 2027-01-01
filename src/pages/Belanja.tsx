@@ -33,13 +33,13 @@ export function HalamanBelanja({ awalStok }: { awalStok: boolean }) {
 const dariProduk = (p: Produk, jumlah = 1) =>
   baru('belanja', { produk_id: p.id, nama: p.nama, satuan: p.satuan, harga: p.harga_terakhir, jumlah })
 
-const useKebiasaan = () => {
+export const useKebiasaan = () => {
   const { data } = useGudang()
-  return useMemo(() => kebiasaan(data.belanja, data.produk, hariIni().slice(0, 7)), [data.belanja, data.produk])
+  return useMemo(() => kebiasaan(data, hariIni().slice(0, 7)), [data])
 }
 const ketBiasa = (k: Kebiasaan) =>
-  `Biasanya ${angka(k.perBulan)} ${k.satuan}`.trim() + ' per bulan' +
-  (k.dibeliBulanIni ? `, bulan ini sudah beli ${angka(k.dibeliBulanIni)}` : '')
+  `${k.sumber === 'opname' ? 'Terpakai sekitar' : 'Biasanya beli'} ${angka(k.perBulan)} ${k.satuan}`.trim() + ' per bulan' +
+  (!k.sudahAda ? '' : k.sumber === 'opname' ? `, sisa stok ${angka(k.sudahAda)}` : `, bulan ini sudah beli ${angka(k.sudahAda)}`)
 const dariSaran = (k: Kebiasaan, jumlah = k.saran) =>
   baru('belanja', { produk_id: k.produk_id, nama: k.nama, satuan: k.satuan, harga: k.harga, foto: k.foto, jumlah })
 
@@ -202,7 +202,7 @@ function FormSaran({ awal, tutup }: { awal: Kebiasaan[]; tutup: () => void }) {
   return (
     <Lembar judul={`Saran ${namaBulan(hariIni().slice(0, 7))}`} tutup={tutup}>
       <form className="formulir" onSubmit={kirim}>
-        <p className="redup">Dihitung dari rata-rata pembelian sampai tiga bulan terakhir.</p>
+        <p className="redup">Dihitung dari stock opname tiga bulan terakhir. Barang yang belum dua kali dihitung memakai rata-rata pembeliannya.</p>
         <ul className="daftar">
           {isi.map(({ k, pilih, jumlah }, i) => (
             <li key={k.produk_id ?? k.nama} className="baris saran">

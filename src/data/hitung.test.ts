@@ -37,14 +37,14 @@ describe('belanja', () => {
 describe('saran jumlah beli', () => {
   const beli = (nama: string, dibeli_pada: string, jumlah: number, lain = {}) =>
     baru('belanja', { nama, dibeli_pada, jumlah, satuan: 'kg', ...lain })
-  const hitung = (...isi: ReturnType<typeof beli>[]) => kebiasaan(isi, [], '2027-04')
+  const hitung = (...isi: ReturnType<typeof beli>[]) => kebiasaan({ belanja: isi, produk: [], opname: [] }, '2027-04')
 
   it('merata-ratakan tiga bulan terakhir dan mengurangi yang sudah dibeli bulan ini', () => {
     const [k] = hitung(
       beli('Beras', '2026-12-30', 99), beli('Beras', '2027-01-05', 10), beli('beras ', '2027-02-05', 5),
       beli('Beras', '2027-02-20', 5), beli('Beras', '2027-03-05', 10), beli('Beras', '2027-04-02', 4),
     )
-    expect(k).toMatchObject({ perBulan: 10, dibeliBulanIni: 4, saran: 6 })
+    expect(k).toMatchObject({ perBulan: 10, sudahAda: 4, saran: 6 })
   })
   it('memakai bulan yang ada saja bila riwayat masih pendek', () => {
     expect(hitung(beli('Gula', '2027-03-10', 2))[0].perBulan).toBe(2)
@@ -62,9 +62,43 @@ describe('saran jumlah beli', () => {
   it('mengikuti nama baru barang dan melewatkan yang sudah ada di daftar atau terpenuhi', () => {
     const p = baru('produk', { nama: 'Beras Pandan', satuan: 'kg' })
     const lama = [beli('Beras', '2027-03-05', 10, { produk_id: p.id }), beli('Gula', '2027-03-05', 1), beli('Gula', '2027-04-05', 1)]
-    const k = kebiasaan(lama, [p], '2027-04')
+    const k = kebiasaan({ belanja: lama, produk: [p], opname: [] }, '2027-04')
     expect(saranBelanja(k, lama).map((x) => x.nama)).toEqual(['Beras Pandan'])
     expect(saranBelanja(k, [...lama, baru('belanja', { nama: 'x', produk_id: p.id })])).toEqual([])
+  })
+})
+
+describe('kebutuhan dari stock opname', () => {
+  const p = baru('produk', { nama: 'Beras', satuan: 'kg', stok: 3 })
+  const hitung = (tanggal: string, fisik: number, beli_hari_itu = 0) =>
+    baru('opname', { tanggal, hasil: [{ produk_id: p.id, nama: 'Beras', satuan: 'kg', tercatat: 0, fisik, beli_hari_itu }] })
+  const beli = (dibeli_pada: string, jumlah: number) => baru('belanja', { nama: 'Beras', produk_id: p.id, satuan: 'kg', dibeli_pada, jumlah })
+  const jalan = (opname: ReturnType<typeof hitung>[], belanja: ReturnType<typeof beli>[], produk = [p]) =>
+    kebiasaan({ produk, opname, belanja }, '2027-04')[0]
+
+  it('sisa 2, beli 10, tinggal 3: butuh 9 per bulan dan disarankan 6', () => {
+    expect(jalan([hitung('2027-04-02', 3), hitung('2027-03-03', 2)], [beli('2027-03-05', 10)]))
+      .toMatchObject({ sumber: 'opname', perBulan: 9, sudahAda: 3, saran: 6 })
+  })
+  it('menyesuaikan jarak hari', () => {
+    expect(jalan([hitung('2027-02-01', 2), hitung('2027-04-02', 2)], [beli('2027-03-05', 10)]).perBulan).toBe(5)
+  })
+  it('tidak menghitung dua kali belanja di hari opname', () => {
+    // Hari pertama: 4 kg dibeli sebelum dihitung, 6 kg sesudahnya. Hari terakhir: 5 kg sebelum, 7 kg sesudah.
+    const belanja = [beli('2027-03-03', 4), beli('2027-03-03', 6), beli('2027-04-02', 5), beli('2027-04-02', 7)]
+    expect(jalan([hitung('2027-03-03', 4, 4), hitung('2027-04-02', 6, 5)], belanja).perBulan).toBe(9)
+  })
+  it('kembali ke rata-rata pembelian bila opname belum cukup atau tidak masuk akal', () => {
+    const belanja = [beli('2027-03-05', 10)]
+    for (const o of [
+      [hitung('2027-03-03', 2)],
+      [hitung('2027-03-25', 2), hitung('2027-04-02', 3)],
+      [hitung('2026-12-31', 2), hitung('2027-04-02', 3)],
+      [hitung('2027-03-03', 2), hitung('2027-04-02', 50)],
+    ]) expect(jalan(o, belanja)).toMatchObject({ sumber: 'belanja', perBulan: 10 })
+  })
+  it('tidak menyarankan bila stok masih cukup', () => {
+    expect(jalan([hitung('2027-03-03', 20), hitung('2027-04-02', 15)], [], [{ ...p, stok: 15 }])).toMatchObject({ perBulan: 5, saran: 0 })
   })
 })
 

@@ -1,6 +1,6 @@
 import { ArrowLeft, Check } from 'lucide-react'
 import { useState } from 'react'
-import { angka, hariIni, tanggal } from '../data/hitung'
+import { JARAK_OPNAME, angka, hariIni, tanggal } from '../data/hitung'
 import type { HasilOpname, Opname } from '../data/model'
 import { type Draf, aksiOpname, bacaDraf, buangDraf, hasilOpname, selisih, simpanDraf } from '../data/opname'
 import { gudang, useGudang } from '../data/pakai'
@@ -9,6 +9,7 @@ import { FotoBaris } from '../ui/Foto'
 import { InputAngka, unik } from '../ui/Formulir'
 import { kabari } from '../ui/Kabar'
 import { Lembar } from '../ui/Lembar'
+import { useKebiasaan } from './Belanja'
 
 function Selisih({ h }: { h: HasilOpname }) {
   const n = selisih(h)
@@ -29,12 +30,13 @@ export function HalamanOpname() {
     simpanDraf(d)
   }
   const produk = [...data.produk].sort((a, b) => a.nama.localeCompare(b.nama, 'id'))
-  const hasil = hasilOpname(produk, draf)
+  const hasil = hasilOpname(produk, draf, data.belanja, hariIni())
+  const kebutuhan = useKebiasaan().filter((k) => k.sumber === 'opname')
   const beda = hasil.filter((h) => selisih(h) !== 0)
   const riwayat = [...data.opname].sort((a, b) => b.tanggal.localeCompare(a.tanggal) || b.dibuat.localeCompare(a.dibuat))
 
   const simpan = () => {
-    const balik = gudang.lakukan(aksiOpname(produk, draf, hariIni()))
+    const balik = gudang.lakukan(aksiOpname(produk, draf, data.belanja, hariIni()))
     setDraf({})
     buangDraf()
     setPeriksa(false)
@@ -93,6 +95,23 @@ export function HalamanOpname() {
           <span>{hasil.length} dari {produk.length} dihitung</span>
           <button className="tombol utama" disabled={!hasil.length} onClick={() => setPeriksa(true)}>Periksa hasil</button>
         </div>
+      )}
+      {riwayat.length > 0 && (
+        <section className="kolom">
+          <h2>Perkiraan kebutuhan bulanan</h2>
+          {kebutuhan.length ? (
+            <ul className="daftar">
+              {kebutuhan.map((k) => (
+                <li key={k.produk_id} className="baris">
+                  <span className="isi"><b>{k.nama}</b><small>{k.saran ? `Beli ${angka(k.saran)} ${k.satuan} lagi` : 'Stok masih cukup'}, sisa {angka(k.sudahAda)}</small></span>
+                  <span className="nilai">{angka(k.perBulan)} {k.satuan}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="redup">Muncul setelah barang yang sama dihitung dua kali dengan jarak minimal {JARAK_OPNAME} hari.</p>
+          )}
+        </section>
       )}
       {riwayat.length > 0 && (
         <section className="kolom">
